@@ -1,0 +1,152 @@
+package com.pixelgram.app.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.BottomFeather
+import com.pixelgram.app.ui.components.TopFeather
+import com.pixelgram.app.ui.data.ContactItem
+import com.pixelgram.app.ui.theme.LocalPixelColors
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun ContactsScreen(
+    contacts: List<ContactItem>,
+    compactDockEnabled: Boolean,
+    onCompactChange: (Boolean) -> Unit,
+    onSelectContact: (ContactItem) -> Unit,
+    onLongPressContact: (ContactItem) -> Unit,
+    onMenuClick: () -> Unit,
+    onOpenProfileSettings: () -> Unit
+) {
+    val extra = LocalPixelColors.current
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, compactDockEnabled) {
+        val compact = compactDockEnabled && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 70)
+        onCompactChange(compact)
+    }
+
+    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 92.dp, bottom = 108.dp, start = 12.dp, end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
+            items(contacts, key = { it.id }) { contact ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .combinedClickable(
+                            onClick = { onSelectContact(contact) },
+                            onLongClick = { onLongPressContact(contact) }
+                        )
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier.size(42.dp).clip(CircleShape).background(contact.avatarColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(contact.initials, color = contact.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    }
+                    Column {
+                        Text(contact.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Text(
+                            contact.status,
+                            fontSize = 12.5.sp,
+                            color = if (contact.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter))
+        BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .align(Alignment.TopCenter),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                modifier = Modifier.height(40.dp),
+                shape = CircleShape,
+                color = extra.dockSurface,
+                border = BorderStroke(1.dp, extra.pillOutline),
+                shadowElevation = 6.dp
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                    Text("Contacts", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    onClick = onMenuClick,
+                    modifier = Modifier.size(40.dp),
+                    shape = CircleShape,
+                    color = extra.dockSurface,
+                    border = BorderStroke(1.dp, extra.pillOutline),
+                    shadowElevation = 6.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Rounded.MoreVert, contentDescription = "More", modifier = Modifier.size(19.dp))
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF2F6F7E))
+                        .border(1.5.dp, extra.pillOutline, CircleShape)
+                        .clickable(onClick = onOpenProfileSettings),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("S", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+            }
+        }
+    }
+}
