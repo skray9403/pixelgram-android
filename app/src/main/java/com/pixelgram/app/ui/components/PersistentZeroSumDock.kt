@@ -52,7 +52,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.util.lerp
 import com.pixelgram.app.ui.theme.LocalPixelColors
 import com.pixelgram.app.ui.theme.MotionTokens
 import com.pixelgram.app.ui.theme.PixelColors
@@ -81,6 +80,8 @@ data class DockSpec(
         require(kotlin.math.abs((leftW + leftGap + centerW + rightGap + rightW) - 324f) < 0.01f)
     }
 }
+
+private fun lerp(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 fun lerpDockSpec(a: DockSpec, b: DockSpec, t: Float): DockSpec = DockSpec(
     leftW = lerp(a.leftW, b.leftW, t),
