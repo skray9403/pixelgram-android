@@ -105,11 +105,9 @@ fun PixelGramApp(
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    fun toast(msg: String) {
-        scope.launch {
-            snackbarHost.currentSnackbarData?.dismiss()
-            snackbarHost.showSnackbar(msg)
-        }
+    fun toast(msg: String) = scope.launch {
+        snackbarHost.currentSnackbarData?.dismiss()
+        snackbarHost.showSnackbar(msg)
     }
 
     fun navigate(route: AppRoute, replaceRoot: Boolean = false) {
@@ -253,13 +251,13 @@ fun PixelGramApp(
             is AppRoute.ContactProfile -> ContactProfileScreen(
                 chat = route.chat,
                 onMessageClick = { navigate(AppRoute.ChatThread(route.chat)) },
-                onActionToast = { toast(it) }
+                onActionToast = ::toast
             )
 
             AppRoute.SettingsHub -> SettingsHubScreen(
                 selectedLanguage = selectedLanguage,
                 onOpenSubPage = { navigate(AppRoute.SettingsSub(it)) },
-                onActionToast = { toast(it) }
+                onActionToast = ::toast
             )
 
             is AppRoute.SettingsSub -> SettingsSubScreen(
@@ -277,7 +275,7 @@ fun PixelGramApp(
                     selectedLanguage = it
                     toast("Language: $it")
                 },
-                onActionToast = { toast(it) }
+                onActionToast = ::toast
             )
         }
     }
@@ -323,7 +321,7 @@ fun PixelGramApp(
         // Single Root-Mounted Zero-Sum 324dp 3-Capsule Morphing Dock
         PersistentZeroSumDock(
             currentSpec = dockSpecFor(currentRoute),
-            previousSpec = previousRoute?.let { dockSpecFor(it) },
+            previousSpec = previousRoute?.let(::dockSpecFor),
             predictiveBackProgress = predictiveProgress,
             isRootTab = currentRoute == AppRoute.Chats || currentRoute == AppRoute.Contacts,
             isScrolledCompact = isDockCompact,
