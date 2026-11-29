@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,9 +91,6 @@ fun PixelSectionLabel(title: String) {
     )
 }
 
-/**
- * 1st-Party Pixel Android 16 / Google Messages Settings row scale (56.dp min height, 36.dp badge, 14.5sp/12.5sp).
- */
 @Composable
 fun PixelSettingRow(
     title: String,
@@ -141,10 +142,13 @@ fun SettingsHubScreen(
     onOpenSubPage: (SettingsSubRoute) -> Unit,
     onActionToast: (String) -> Unit
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 54.dp, bottom = 104.dp, start = 14.dp, end = 14.dp)
+            contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
         ) {
             item {
                 Column(
@@ -188,7 +192,7 @@ fun SettingsHubScreen(
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), height = 44.dp)
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }
@@ -209,10 +213,13 @@ fun SettingsSubScreen(
     onActionToast: (String) -> Unit
 ) {
     val extra = LocalPixelColors.current
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 54.dp, bottom = 104.dp, start = 14.dp, end = 14.dp)
+            contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
         ) {
             item {
                 when (route) {
@@ -330,7 +337,7 @@ fun SettingsSubScreen(
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), height = 44.dp)
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }

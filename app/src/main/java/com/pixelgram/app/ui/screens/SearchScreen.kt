@@ -7,10 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +39,8 @@ fun SearchScreen(
     chats: List<ChatItem>,
     onSelectChat: (ChatItem) -> Unit
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val q = query.trim().lowercase()
     val hits = if (q.isEmpty()) chats else chats.filter {
         it.name.lowercase().contains(q) || it.preview.lowercase().contains(q)
@@ -43,7 +49,7 @@ fun SearchScreen(
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 56.dp, bottom = 104.dp, start = 12.dp, end = 12.dp),
+            contentPadding = PaddingValues(top = statusTop + 14.dp, bottom = navBottom + 96.dp, start = 12.dp, end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             item {
@@ -79,7 +85,7 @@ fun SearchScreen(
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), height = 44.dp)
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }

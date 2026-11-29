@@ -1,5 +1,6 @@
 package com.pixelgram.app.ui.theme
 
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -114,11 +115,15 @@ fun PixelGramTheme(
             bubbleIn = Color(0xFFEFF2F5),
             bubbleInText = PixelColors.LightOnSurface,
             pillOutline = PixelColors.LightOutlineStrong,
-            dockSurface = Color(0xF2FFFFFF)
+            dockSurface = Color(0xF5FFFFFF)
         )
     }
 
     CompositionLocalProvider(LocalPixelColors provides extra) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
+                content()
+            }
+        }
     }
 }

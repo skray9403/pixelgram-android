@@ -2,6 +2,7 @@ package com.pixelgram.app.ui.navigation
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +11,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -26,6 +31,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,11 +45,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.ui.components.ContextMenuEntry
+import com.pixelgram.app.ui.components.ContextMenuRequest
 import com.pixelgram.app.ui.components.DockRightMode
 import com.pixelgram.app.ui.components.DockSpec
 import com.pixelgram.app.ui.components.LayeredContextMenuOverlay
@@ -68,8 +76,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 sealed class AppRoute {
-    data object Chats : AppRoute()
-    data object Contacts : AppRoute()
+    data object RootTabs : AppRoute()
     data object Search : AppRoute()
     data class ChatThread(val chat: ChatItem) : AppRoute()
     data class ContactProfile(val chat: ChatItem) : AppRoute()
@@ -85,9 +92,10 @@ fun PixelGramApp(
     accent: PixelAccent,
     onSelectAccent: (PixelAccent) -> Unit
 ) {
-    val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.Chats) }
+    val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.RootTabs) }
     val currentRoute = backStack.last()
     val previousRoute = if (backStack.size > 1) backStack[backStack.size - 2] else null
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
 
     val messages = remember { mutableStateListOf(*SampleData.initialMessages.toTypedArray()) }
     var searchQuery by remember { mutableStateOf("") }
@@ -100,35 +108,26 @@ fun PixelGramApp(
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
     var predictiveDir by remember { mutableIntStateOf(1) }
     var showAttachSheet by remember { mutableStateOf(false) }
-    var menuCaption by remember { mutableStateOf<String?>(null) }
-    var activeMenu by remember { mutableStateOf<List<ContextMenuEntry>?>(null) }
+    var menuRequest by remember { mutableStateOf<ContextMenuRequest?>(null) }
 
     val snackbarHost = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    fun toast(msg: String) = scope.launch {
-        snackbarHost.currentSnackbarData?.dismiss()
-        snackbarHost.showSnackbar(msg)
+    fun toast(msg: String) {
+        scope.launch {
+            snackbarHost.currentSnackbarData?.dismiss()
+            snackbarHost.showSnackbar(msg)
+        }
     }
 
-    fun navigate(route: AppRoute, replaceRoot: Boolean = false) {
+    fun navigate(route: AppRoute) {
         isDockCompact = false
-        if (replaceRoot) {
-            backStack.clear()
-            backStack.add(route)
-        } else if (backStack.lastOrNull() != route) {
-            backStack.add(route)
-        }
+        if (backStack.lastOrNull() != route) backStack.add(route)
     }
 
     fun popBack() {
         if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
-        else if (currentRoute != AppRoute.Chats) {
-            backStack.clear()
-            backStack.add(AppRoute.Chats)
-        }
     }
 
-    // Locked TuneLit 1:1 PredictiveBackHandler coupled directly to Zero-Sum Dock
     PredictiveBackHandler(enabled = backStack.size > 1) { progressFlow ->
         try {
             progressFlow.collect { event ->
@@ -144,8 +143,7 @@ fun PixelGramApp(
     }
 
     fun dockSpecFor(route: AppRoute): DockSpec = when (route) {
-        AppRoute.Chats -> DockSpec(0f, 0f, 263f, 9f, 52f, 0f, 0f, 1f, 0f, 0f, 0f, DockRightMode.SEARCH)
-        AppRoute.Contacts -> DockSpec(0f, 0f, 263f, 9f, 52f, 0f, 1f, 1f, 0f, 0f, 0f, DockRightMode.SEARCH)
+        AppRoute.RootTabs -> DockSpec(0f, 0f, 263f, 9f, 52f, 0f, pagerState.currentPage.toFloat(), 1f, 0f, 0f, 0f, DockRightMode.SEARCH)
         AppRoute.Search -> DockSpec(52f, 8f, 204f, 8f, 52f, 1f, 0f, 0f, 1f, 0f, 0f, DockRightMode.CLEAR)
         is AppRoute.ChatThread -> DockSpec(52f, 8f, 204f, 8f, 52f, 0f, 0f, 0f, 0f, 1f, 0f, DockRightMode.VOICE_SEND)
         is AppRoute.ContactProfile -> DockSpec(52f, 8f, 164f, 8f, 92f, 0f, 0f, 0f, 0f, 0f, 1f, DockRightMode.PROFILE_TWO, "Message ${route.chat.name.substringBefore(" ")}")
@@ -156,57 +154,73 @@ fun PixelGramApp(
     @Composable
     fun RenderRoute(route: AppRoute) {
         when (route) {
-            AppRoute.Chats -> ChatsScreen(
-                chats = SampleData.chats,
-                compactDockEnabled = compactDockEnabled,
-                isDockCompact = isDockCompact,
-                onCompactChange = { isDockCompact = it },
-                onOpenChat = { navigate(AppRoute.ChatThread(it)) },
-                onLongPressChat = { chat ->
-                    menuCaption = chat.name
-                    activeMenu = listOf(
-                        ContextMenuEntry("Pin chat", Icons.Rounded.PushPin) { toast("Pinned ${chat.name}") },
-                        ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
-                            ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
-                            ContextMenuEntry("For 8 hours") { toast("Muted 8h") },
-                            ContextMenuEntry("Forever") { toast("Muted forever") }
-                        )),
-                        ContextMenuEntry("Move to folder", Icons.Rounded.Folder, subItems = listOf(
-                            ContextMenuEntry("Personal") { toast("Moved to Personal") },
-                            ContextMenuEntry("Work") { toast("Moved to Work") },
-                            ContextMenuEntry("Archive") { toast("Archived") }
-                        )),
-                        ContextMenuEntry("Hide chat", Icons.Rounded.Lock) { toast("Hidden") },
-                        ContextMenuEntry("Delete chat", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Deleted") }
+            AppRoute.RootTabs -> HorizontalPager(
+                state = pagerState,
+                modifier = Modifier.fillMaxSize()
+            ) { page ->
+                if (page == 0) {
+                    ChatsScreen(
+                        chats = SampleData.chats,
+                        compactDockEnabled = compactDockEnabled,
+                        isDockCompact = isDockCompact,
+                        onCompactChange = { isDockCompact = it },
+                        onOpenChat = { navigate(AppRoute.ChatThread(it)) },
+                        onLongPressChat = { chat, rect ->
+                            menuRequest = ContextMenuRequest(
+                                caption = chat.name,
+                                anchorBounds = rect,
+                                entries = listOf(
+                                    ContextMenuEntry("Pin chat", Icons.Rounded.PushPin) { toast("Pinned ${chat.name}") },
+                                    ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
+                                        ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
+                                        ContextMenuEntry("For 8 hours") { toast("Muted 8h") },
+                                        ContextMenuEntry("Forever") { toast("Muted forever") }
+                                    )),
+                                    ContextMenuEntry("Move to folder", Icons.Rounded.Folder, subItems = listOf(
+                                        ContextMenuEntry("Personal") { toast("Moved to Personal") },
+                                        ContextMenuEntry("Work") { toast("Moved to Work") },
+                                        ContextMenuEntry("Archive") { toast("Archived") }
+                                    )),
+                                    ContextMenuEntry("Hide chat", Icons.Rounded.Lock) { toast("Hidden") },
+                                    ContextMenuEntry("Delete chat", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Deleted") }
+                                )
+                            )
+                        },
+                        onOpenProfileSettings = { navigate(AppRoute.SettingsHub) },
+                        onNewChatClick = { scope.launch { pagerState.animateScrollToPage(1) } }
                     )
-                },
-                onOpenProfileSettings = { navigate(AppRoute.SettingsHub) },
-                onNewChatClick = { navigate(AppRoute.Contacts, replaceRoot = true) }
-            )
-
-            AppRoute.Contacts -> ContactsScreen(
-                contacts = SampleData.contacts,
-                compactDockEnabled = compactDockEnabled,
-                onCompactChange = { isDockCompact = it },
-                onSelectContact = { c ->
-                    navigate(AppRoute.ChatThread(ChatItem(c.id, c.name, c.initials, c.avatarColor, c.avatarTextColor, "", "now", 0, c.isOnline)))
-                },
-                onLongPressContact = { c ->
-                    menuCaption = c.name
-                    activeMenu = listOf(
-                        ContextMenuEntry("Secret chat", Icons.Rounded.Lock) { toast("Secret chat") },
-                        ContextMenuEntry("Delete contact", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Removed") }
+                } else {
+                    ContactsScreen(
+                        contacts = SampleData.contacts,
+                        compactDockEnabled = compactDockEnabled,
+                        onCompactChange = { isDockCompact = it },
+                        onSelectContact = { c ->
+                            navigate(AppRoute.ChatThread(ChatItem(c.id, c.name, c.initials, c.avatarColor, c.avatarTextColor, "", "now", 0, c.isOnline)))
+                        },
+                        onLongPressContact = { c, rect ->
+                            menuRequest = ContextMenuRequest(
+                                caption = c.name,
+                                anchorBounds = rect,
+                                entries = listOf(
+                                    ContextMenuEntry("Secret chat", Icons.Rounded.Lock) { toast("Secret chat") },
+                                    ContextMenuEntry("Delete contact", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Removed") }
+                                )
+                            )
+                        },
+                        onMenuClick = { rect ->
+                            menuRequest = ContextMenuRequest(
+                                caption = "Contacts",
+                                anchorBounds = rect,
+                                entries = listOf(
+                                    ContextMenuEntry("Sort by last seen") { toast("Sorted by last seen") },
+                                    ContextMenuEntry("Sync contacts") { toast("Synced") }
+                                )
+                            )
+                        },
+                        onOpenProfileSettings = { navigate(AppRoute.SettingsHub) }
                     )
-                },
-                onMenuClick = {
-                    menuCaption = "Contacts"
-                    activeMenu = listOf(
-                        ContextMenuEntry("Sort by last seen") { toast("Sorted by last seen") },
-                        ContextMenuEntry("Sync contacts") { toast("Synced") }
-                    )
-                },
-                onOpenProfileSettings = { navigate(AppRoute.SettingsHub) }
-            )
+                }
+            }
 
             AppRoute.Search -> SearchScreen(
                 query = searchQuery,
@@ -220,30 +234,36 @@ fun PixelGramApp(
                 messageFontSizeSp = messageFontSizeSp,
                 onOpenProfile = { navigate(AppRoute.ContactProfile(route.chat)) },
                 onCallClick = { toast("Calling ${route.chat.name}...") },
-                onMenuClick = {
-                    menuCaption = route.chat.name
-                    activeMenu = listOf(
-                        ContextMenuEntry("View profile") { navigate(AppRoute.ContactProfile(route.chat)) },
-                        ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
-                            ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
-                            ContextMenuEntry("Forever") { toast("Muted forever") }
-                        )),
-                        ContextMenuEntry("Clear history", Icons.Rounded.DeleteOutline, isDanger = true) { toast("History cleared") }
+                onMenuClick = { rect ->
+                    menuRequest = ContextMenuRequest(
+                        caption = route.chat.name,
+                        anchorBounds = rect,
+                        entries = listOf(
+                            ContextMenuEntry("View profile") { navigate(AppRoute.ContactProfile(route.chat)) },
+                            ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
+                                ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
+                                ContextMenuEntry("Forever") { toast("Muted forever") }
+                            )),
+                            ContextMenuEntry("Clear history", Icons.Rounded.DeleteOutline, isDanger = true) { toast("History cleared") }
+                        )
                     )
                 },
-                onLongPressMessage = { msg ->
-                    menuCaption = "Today, ${msg.time}"
-                    activeMenu = listOf(
-                        ContextMenuEntry("Reply", Icons.Rounded.Reply) { toast("Replying...") },
-                        ContextMenuEntry("Forward to", Icons.Rounded.Forward, subItems = listOf(
-                            ContextMenuEntry("Saved Messages") { toast("Forwarded to Saved Messages") },
-                            ContextMenuEntry("Rohan Verma") { toast("Forwarded to Rohan") }
-                        )),
-                        ContextMenuEntry("Copy text", Icons.Rounded.ContentCopy) { toast("Copied") },
-                        ContextMenuEntry("Delete", Icons.Rounded.DeleteOutline, isDanger = true) {
-                            messages.remove(msg)
-                            toast("Deleted")
-                        }
+                onLongPressMessage = { msg, rect ->
+                    menuRequest = ContextMenuRequest(
+                        caption = "Today, ${msg.time}",
+                        anchorBounds = rect,
+                        entries = listOf(
+                            ContextMenuEntry("Reply", Icons.Rounded.Reply) { toast("Replying...") },
+                            ContextMenuEntry("Forward to", Icons.Rounded.Forward, subItems = listOf(
+                                ContextMenuEntry("Saved Messages") { toast("Forwarded to Saved Messages") },
+                                ContextMenuEntry("Rohan Verma") { toast("Forwarded to Rohan") }
+                            )),
+                            ContextMenuEntry("Copy text", Icons.Rounded.ContentCopy) { toast("Copied") },
+                            ContextMenuEntry("Delete", Icons.Rounded.DeleteOutline, isDanger = true) {
+                                messages.remove(msg)
+                                toast("Deleted")
+                            }
+                        )
                     )
                 }
             )
@@ -251,13 +271,13 @@ fun PixelGramApp(
             is AppRoute.ContactProfile -> ContactProfileScreen(
                 chat = route.chat,
                 onMessageClick = { navigate(AppRoute.ChatThread(route.chat)) },
-                onActionToast = ::toast
+                onActionToast = { toast(it) }
             )
 
             AppRoute.SettingsHub -> SettingsHubScreen(
                 selectedLanguage = selectedLanguage,
                 onOpenSubPage = { navigate(AppRoute.SettingsSub(it)) },
-                onActionToast = ::toast
+                onActionToast = { toast(it) }
             )
 
             is AppRoute.SettingsSub -> SettingsSubScreen(
@@ -275,16 +295,16 @@ fun PixelGramApp(
                     selectedLanguage = it
                     toast("Language: $it")
                 },
-                onActionToast = ::toast
+                onActionToast = { toast(it) }
             )
         }
     }
 
     val p = predictiveProgress
     val eased = 1f - (1f - p).pow(1.45f)
+    val liveTabPos = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        // Live underlay previous screen during Predictive Back
         if (p > 0.002f && previousRoute != null) {
             Box(
                 modifier = Modifier
@@ -301,7 +321,6 @@ fun PixelGramApp(
             }
         }
 
-        // Foreground screen with exact TuneLit 1:1 Predictive Back geometry
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -318,19 +337,20 @@ fun PixelGramApp(
             RenderRoute(currentRoute)
         }
 
-        // Single Root-Mounted Zero-Sum 324dp 3-Capsule Morphing Dock
+        // Single Root-Mounted Zero-Sum 324dp Dock
         PersistentZeroSumDock(
             currentSpec = dockSpecFor(currentRoute),
-            previousSpec = previousRoute?.let(::dockSpecFor),
+            previousSpec = previousRoute?.let { dockSpecFor(it) },
             predictiveBackProgress = predictiveProgress,
-            isRootTab = currentRoute == AppRoute.Chats || currentRoute == AppRoute.Contacts,
+            livePagerTabPos = if (currentRoute == AppRoute.RootTabs) liveTabPos else null,
+            isRootTab = currentRoute == AppRoute.RootTabs,
             isScrolledCompact = isDockCompact,
-            unreadCount = 14,
+            unreadCount = 16,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             composerText = composerText,
             onComposerTextChange = { composerText = it },
-            onSelectTab = { idx -> navigate(if (idx == 0) AppRoute.Chats else AppRoute.Contacts, replaceRoot = true) },
+            onSelectTab = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
             onOpenSearch = { navigate(AppRoute.Search) },
             onBack = { popBack() },
             onSendMessage = {
@@ -345,24 +365,30 @@ fun PixelGramApp(
                 val prof = currentRoute as? AppRoute.ContactProfile
                 if (prof != null) toast("Calling ${prof.chat.name}...")
             },
-            onRightMenuClick = {
+            onRightMenuClick = { rect ->
                 when (currentRoute) {
                     AppRoute.SettingsHub -> {
-                        menuCaption = "Account"
-                        activeMenu = listOf(
-                            ContextMenuEntry("Edit profile") { navigate(AppRoute.SettingsSub(SettingsSubRoute.ACCOUNT)) },
-                            ContextMenuEntry("Switch account", subItems = listOf(
-                                ContextMenuEntry("@sumitdev (Active)") { toast("Already active") },
-                                ContextMenuEntry("+ Add account") { toast("Add account") }
-                            )),
-                            ContextMenuEntry("Log out", isDanger = true) { toast("Log out") }
+                        menuRequest = ContextMenuRequest(
+                            caption = "Account",
+                            anchorBounds = rect,
+                            entries = listOf(
+                                ContextMenuEntry("Edit profile") { navigate(AppRoute.SettingsSub(SettingsSubRoute.ACCOUNT)) },
+                                ContextMenuEntry("Switch account", subItems = listOf(
+                                    ContextMenuEntry("@sumitdev (Active)") { toast("Already active") },
+                                    ContextMenuEntry("+ Add account") { toast("Add account") }
+                                )),
+                                ContextMenuEntry("Log out", isDanger = true) { toast("Log out") }
+                            )
                         )
                     }
                     is AppRoute.ContactProfile -> {
-                        menuCaption = currentRoute.chat.name
-                        activeMenu = listOf(
-                            ContextMenuEntry("Share contact") { toast("Shared") },
-                            ContextMenuEntry("Block user", isDanger = true) { toast("Blocked") }
+                        menuRequest = ContextMenuRequest(
+                            caption = currentRoute.chat.name,
+                            anchorBounds = rect,
+                            entries = listOf(
+                                ContextMenuEntry("Share contact") { toast("Shared") },
+                                ContextMenuEntry("Block user", isDanger = true) { toast("Blocked") }
+                            )
                         )
                     }
                     else -> Unit
@@ -375,12 +401,10 @@ fun PixelGramApp(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        // Layered Card-Elevation Context Menu Overlay
+        // Anchored Layered Context Menu Overlay (with drag-to-select & dwell-to-expand)
         LayeredContextMenuOverlay(
-            visible = activeMenu != null,
-            caption = menuCaption,
-            entries = activeMenu.orEmpty(),
-            onDismiss = { activeMenu = null }
+            request = menuRequest,
+            onDismiss = { menuRequest = null }
         )
 
         if (showAttachSheet) {
@@ -412,6 +436,28 @@ fun PixelGramApp(
             }
         }
 
-        SnackbarHost(hostState = snackbarHost, modifier = Modifier.align(Alignment.TopCenter).padding(top = 56.dp))
+        // Compact Floating Pill Toast cleanly above the bottom dock (never overlaps top header!)
+        SnackbarHost(
+            hostState = snackbarHost,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 72.dp, start = 24.dp, end = 24.dp)
+        ) { data ->
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.inverseSurface,
+                border = BorderStroke(1.dp, LocalPixelColors.current.pillOutline),
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = data.visuals.message,
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+        }
     }
 }

@@ -9,11 +9,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,9 +36,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,11 +65,14 @@ fun ChatThreadScreen(
     messageFontSizeSp: Float,
     onOpenProfile: () -> Unit,
     onCallClick: () -> Unit,
-    onMenuClick: () -> Unit,
-    onLongPressMessage: (ChatMessage) -> Unit
+    onMenuClick: (Rect) -> Unit,
+    onLongPressMessage: (ChatMessage, Rect) -> Unit
 ) {
     val extra = LocalPixelColors.current
     val listState = rememberLazyListState()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var menuRect by remember { mutableStateOf(Rect.Zero) }
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
@@ -68,7 +82,7 @@ fun ChatThreadScreen(
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 96.dp, bottom = 104.dp, start = 14.dp, end = 14.dp),
+            contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             item {
@@ -89,6 +103,7 @@ fun ChatThreadScreen(
             }
 
             items(messages, key = { it.id }) { msg ->
+                var msgRect by remember { mutableStateOf(Rect.Zero) }
                 val shape = when {
                     msg.isOutgoing && msg.groupPosition == GroupPos.TOP -> RoundedCornerShape(19.dp, 19.dp, 5.dp, 19.dp)
                     msg.isOutgoing && msg.groupPosition == GroupPos.BOTTOM -> RoundedCornerShape(19.dp, 5.dp, 19.dp, 19.dp)
@@ -101,9 +116,10 @@ fun ChatThreadScreen(
                     Column(
                         modifier = Modifier
                             .widthIn(max = 280.dp)
+                            .onGloballyPositioned { msgRect = it.boundsInRoot() }
                             .clip(shape)
                             .background(if (msg.isOutgoing) extra.bubbleOut else extra.bubbleIn)
-                            .combinedClickable(onClick = {}, onLongClick = { onLongPressMessage(msg) })
+                            .combinedClickable(onClick = {}, onLongClick = { onLongPressMessage(msg, msgRect) })
                             .padding(horizontal = 13.dp, vertical = 8.dp)
                     ) {
                         Text(
@@ -123,10 +139,10 @@ fun ChatThreadScreen(
             }
         }
 
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), surfaceColor = extra.chatCanvas)
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 60.dp, surfaceColor = extra.chatCanvas)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter), surfaceColor = extra.chatCanvas)
 
-        // Floating Pill Top Chrome (NO solid top bar!)
+        // 46.dp Floating Contact Pill (zero vertical clipping of subtitle!) + Joined [Call | More]
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -138,46 +154,59 @@ fun ChatThreadScreen(
         ) {
             Surface(
                 onClick = onOpenProfile,
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.height(46.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 6.dp
+                shadowElevation = 4.dp
             ) {
                 Row(
-                    modifier = Modifier.padding(start = 6.dp, end = 14.dp),
+                    modifier = Modifier.padding(start = 7.dp, end = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
                     Box(
-                        modifier = Modifier.size(28.dp).clip(CircleShape).background(chat.avatarColor),
+                        modifier = Modifier.size(32.dp).clip(CircleShape).background(chat.avatarColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(chat.initials, color = chat.avatarTextColor, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Text(chat.initials, color = chat.avatarTextColor, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    Column {
-                        Text(chat.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (chat.isOnline) "online" else "recently", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
+                    Column(verticalArrangement = Arrangement.Center) {
+                        Text(
+                            text = chat.name,
+                            fontSize = 13.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (chat.isOnline) "online" else "recently",
+                            fontSize = 11.sp,
+                            lineHeight = 12.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
                     }
                 }
             }
 
-            // Joined 2-Icon Floating Capsule [ Call | More ]
             Surface(
-                modifier = Modifier.height(40.dp),
+                modifier = Modifier.height(44.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 6.dp
+                shadowElevation = 4.dp
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(onClick = onCallClick, modifier = Modifier.size(34.dp)) {
+                Row(modifier = Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onCallClick, modifier = Modifier.size(36.dp)) {
                         Icon(Icons.Rounded.Call, contentDescription = "Call", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = onMenuClick, modifier = Modifier.size(34.dp)) {
+                    IconButton(
+                        onClick = { onMenuClick(menuRect) },
+                        modifier = Modifier.size(36.dp).onGloballyPositioned { menuRect = it.boundsInRoot() }
+                    ) {
                         Icon(Icons.Rounded.MoreVert, contentDescription = "More", modifier = Modifier.size(18.dp))
                     }
                 }

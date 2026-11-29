@@ -18,12 +18,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -49,7 +53,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -68,14 +75,17 @@ fun ChatsScreen(
     isDockCompact: Boolean,
     onCompactChange: (Boolean) -> Unit,
     onOpenChat: (ChatItem) -> Unit,
-    onLongPressChat: (ChatItem) -> Unit,
+    onLongPressChat: (ChatItem, Rect) -> Unit,
     onOpenProfileSettings: () -> Unit,
     onNewChatClick: () -> Unit
 ) {
     val extra = LocalPixelColors.current
     val listState = rememberLazyListState()
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     var selectedFolder by remember { mutableStateOf("All") }
-    val folders = listOf("All" to 14, "Unread" to 5, "Personal" to 6, "Work" to 4)
+    val folders = listOf("All" to 16, "Unread" to 7, "Personal" to 8, "Work" to 8)
 
     val filteredChats by remember(chats, selectedFolder) {
         derivedStateOf {
@@ -83,17 +93,23 @@ fun ChatsScreen(
         }
     }
 
-    LaunchedEffect(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset, compactDockEnabled) {
-        val compact = compactDockEnabled && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 70)
-        onCompactChange(compact)
+    val scrolledPast by remember(compactDockEnabled) {
+        derivedStateOf {
+            compactDockEnabled && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48)
+        }
     }
+    LaunchedEffect(scrolledPast) { onCompactChange(scrolledPast) }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        // Airy 1st-party Pixel flat list
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 92.dp, bottom = 108.dp, start = 12.dp, end = 12.dp),
+            contentPadding = PaddingValues(
+                top = statusTop + 64.dp,
+                bottom = navBottom + 96.dp,
+                start = 12.dp,
+                end = 12.dp
+            ),
             verticalArrangement = Arrangement.spacedBy(1.dp)
         ) {
             item {
@@ -141,13 +157,15 @@ fun ChatsScreen(
             }
 
             items(filteredChats, key = { it.id }) { chat ->
+                var rowRect by remember { mutableStateOf(Rect.Zero) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onGloballyPositioned { rowRect = it.boundsInRoot() }
                         .clip(RoundedCornerShape(16.dp))
                         .combinedClickable(
                             onClick = { onOpenChat(chat) },
-                            onLongClick = { onLongPressChat(chat) }
+                            onLongClick = { onLongPressChat(chat, rowRect) }
                         )
                         .padding(horizontal = 10.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -155,10 +173,7 @@ fun ChatsScreen(
                 ) {
                     Box(modifier = Modifier.size(42.dp)) {
                         Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(CircleShape)
-                                .background(chat.avatarColor),
+                            modifier = Modifier.fillMaxSize().clip(CircleShape).background(chat.avatarColor),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(chat.initials, color = chat.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -234,10 +249,10 @@ fun ChatsScreen(
             }
         }
 
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter))
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 56.dp)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
 
-        // Floating Pill Top Chrome (40.dp height, 38.dp profile avatar)
+        // Floating Pill Top Chrome (properly inset below status bar, zero overlap!)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -251,8 +266,9 @@ fun ChatsScreen(
                 modifier = Modifier.height(40.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 6.dp
+                shadowElevation = 4.dp
             ) {
                 Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
                     Text("pixelGram", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
@@ -271,7 +287,6 @@ fun ChatsScreen(
             }
         }
 
-        // Compact 44.dp FAB
         AnimatedVisibility(
             visible = !isDockCompact,
             enter = fadeIn(MotionTokens.dockZeroSum()) + scaleIn(MotionTokens.dockZeroSum(), initialScale = 0.88f),
@@ -279,15 +294,16 @@ fun ChatsScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 76.dp)
+                .padding(end = 16.dp, bottom = 74.dp)
         ) {
             Surface(
                 onClick = onNewChatClick,
                 modifier = Modifier.height(44.dp),
                 shape = RoundedCornerShape(15.dp),
                 color = extra.elevatedSurface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 6.dp
+                shadowElevation = 4.dp
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 15.dp),

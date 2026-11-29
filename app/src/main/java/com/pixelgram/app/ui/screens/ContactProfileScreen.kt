@@ -9,14 +9,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.Chat
@@ -52,13 +55,15 @@ fun ContactProfileScreen(
     onMessageClick: () -> Unit,
     onActionToast: (String) -> Unit
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var muted by remember { mutableStateOf(chat.isMuted) }
     val handle = "@" + chat.name.lowercase().replace(" ", "")
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 56.dp, bottom = 104.dp, start = 14.dp, end = 14.dp)
+            contentPadding = PaddingValues(top = statusTop + 20.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
         ) {
             item {
                 Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -103,7 +108,7 @@ fun ContactProfileScreen(
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), height = 44.dp)
+        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
         BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }

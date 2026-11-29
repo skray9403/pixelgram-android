@@ -2,8 +2,11 @@ package com.pixelgram.app.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -15,17 +18,18 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun TopFeather(
     modifier: Modifier = Modifier,
-    height: Dp = 68.dp,
+    extraHeight: Dp = 44.dp,
     surfaceColor: Color = MaterialTheme.colorScheme.surface
 ) {
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(height)
+            .height(statusTop + extraHeight)
             .background(
                 Brush.verticalGradient(
                     0.0f to surfaceColor.copy(alpha = 0.98f),
-                    0.52f to surfaceColor.copy(alpha = 0.74f),
+                    0.55f to surfaceColor.copy(alpha = 0.78f),
                     1.0f to Color.Transparent
                 )
             )
@@ -35,7 +39,7 @@ fun TopFeather(
 @Composable
 fun BottomFeather(
     modifier: Modifier = Modifier,
-    height: Dp = 84.dp,
+    height: Dp = 88.dp,
     surfaceColor: Color = MaterialTheme.colorScheme.surface
 ) {
     Box(
@@ -45,7 +49,7 @@ fun BottomFeather(
             .background(
                 Brush.verticalGradient(
                     0.0f to Color.Transparent,
-                    0.46f to surfaceColor.copy(alpha = 0.78f),
+                    0.46f to surfaceColor.copy(alpha = 0.80f),
                     1.0f to surfaceColor.copy(alpha = 0.98f)
                 )
             )
