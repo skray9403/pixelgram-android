@@ -123,7 +123,7 @@ fun PixelGramApp(
         return
     }
 
-    val tdState by backend.store.state.collectAsState()
+    val tdState by backend.store.snapshot.collectAsState()
     val clipboard = LocalClipboardManager.current
 
     val folderMembership = remember(tdState.lists, tdState.folders) {

@@ -6,6 +6,7 @@ import com.pixelgram.app.td.FolderInfo
 import com.pixelgram.app.td.LIST_ARCHIVE
 import com.pixelgram.app.td.LIST_MAIN
 import com.pixelgram.app.td.MessagePreview
+import com.pixelgram.app.td.PreviewKind
 import com.pixelgram.app.td.Seen
 import com.pixelgram.app.td.TdClient
 import com.pixelgram.app.td.UserInfo
@@ -61,13 +62,26 @@ object TdBridge {
         }
     }
 
-    fun previewText(preview: MessagePreview?): String = when (preview) {
-        null -> ""
-        is MessagePreview.Text -> preview.body
-        is MessagePreview.Media -> if (preview.caption.isNotBlank()) "${preview.label} · ${preview.caption}" else preview.label
-        is MessagePreview.Service -> preview.text
-        is MessagePreview.Deleted -> "Deleted message"
-        is MessagePreview.Unknown -> preview.label
+    fun previewText(preview: MessagePreview?): String {
+        if (preview == null) return ""
+        val prefix = preview.sender?.takeIf { it.isNotBlank() }?.let { "$it: " } ?: ""
+        val body = when (preview.kind) {
+            PreviewKind.Text -> preview.text
+            PreviewKind.Photo -> if (preview.text.isNotBlank()) "Photo · ${preview.text}" else "Photo"
+            PreviewKind.Video -> if (preview.text.isNotBlank()) "Video · ${preview.text}" else "Video"
+            PreviewKind.Gif -> if (preview.text.isNotBlank()) "GIF · ${preview.text}" else "GIF"
+            PreviewKind.Sticker -> if (preview.text.isNotBlank()) "${preview.text} Sticker" else "Sticker"
+            PreviewKind.Voice -> if (preview.text.isNotBlank()) "Voice message · ${preview.text}" else "Voice message"
+            PreviewKind.VideoNote -> "Video message"
+            PreviewKind.Audio -> if (preview.text.isNotBlank()) "Audio · ${preview.text}" else "Audio"
+            PreviewKind.File -> if (preview.text.isNotBlank()) "File · ${preview.text}" else "File"
+            PreviewKind.Poll -> if (preview.text.isNotBlank()) "Poll · ${preview.text}" else "Poll"
+            PreviewKind.Location -> "Location"
+            PreviewKind.Contact -> if (preview.text.isNotBlank()) "Contact · ${preview.text}" else "Contact"
+            PreviewKind.Gift -> if (preview.text.isNotBlank()) "Gift · ${preview.text}" else "Gift"
+            PreviewKind.Service, PreviewKind.Other -> preview.text.ifBlank { "Message" }
+        }
+        return "$prefix$body"
     }
 
     fun ChatRow.toChatItem(
@@ -171,7 +185,7 @@ object TdBridge {
 
     suspend fun loadContacts(td: TdClient, users: Map<Long, UserInfo>, files: Map<Int, String>): List<ContactItem> {
         val res = runCatching { td.send(TdApi.GetContacts()) }.getOrNull() ?: return emptyList()
-        return res.userIds.mapNotNull { uid ->
+        return res.userIds.toList().mapNotNull { uid ->
             val cached = users[uid]
             if (cached != null) {
                 cached.toContactItem(files)
@@ -198,7 +212,7 @@ object TdBridge {
         runCatching { td.send(TdApi.CreatePrivateChat(userId, false)).id }.getOrNull()
 
     suspend fun searchChatsOnServer(td: TdClient, query: String): List<Long> =
-        runCatching { td.send(TdApi.SearchChatsOnServer(query, 20)).chatIds.toList() }.getOrElse { emptyList() }
+        runCatching { td.send(TdApi.SearchChatsOnServer(query, null, 20)).chatIds.toList() }.getOrElse { emptyList() }
 
     fun openChat(td: TdClient, chatId: Long, lastMessageId: Long) {
         td.fire(TdApi.OpenChat(chatId))
@@ -216,7 +230,17 @@ object TdBridge {
     }
 
     fun muteChat(td: TdClient, chatId: Long, muteSeconds: Int) {
-        val settings = TdApi.ChatNotificationSettings(false, muteSeconds, false, 0, false, false, false, false, false, false)
+        val settings = TdApi.ChatNotificationSettings().apply {
+            useDefaultMuteFor = false
+            muteFor = muteSeconds
+            useDefaultSound = true
+            useDefaultShowPreview = true
+            useDefaultMuteStories = true
+            useDefaultStorySound = true
+            useDefaultShowStoryPoster = true
+            useDefaultDisablePinnedMessageNotifications = true
+            useDefaultDisableMentionNotifications = true
+        }
         td.fire(TdApi.SetChatNotificationSettings(chatId, settings))
     }
 
