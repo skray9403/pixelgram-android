@@ -19,8 +19,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            var isDark by rememberSaveable { mutableStateOf(true) }
-            var accent by rememberSaveable { mutableStateOf(PixelAccent.SAGE) }
+            var isDark by rememberSaveable { mutableStateOf(false) }
+            var accent by rememberSaveable { mutableStateOf(PixelAccent.ESPRESSO) }
 
             DisposableEffect(isDark) {
                 enableEdgeToEdge(

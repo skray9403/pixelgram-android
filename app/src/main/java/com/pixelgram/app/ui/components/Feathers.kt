@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -53,5 +55,37 @@ fun BottomFeather(
                     1.0f to surfaceColor.copy(alpha = 0.98f)
                 )
             )
+    )
+}
+
+
+@Composable
+fun AmbientTopMeshGlow(modifier: Modifier = Modifier) {
+    val extra = com.pixelgram.app.ui.theme.LocalPixelColors.current
+    Box(
+        modifier = modifier.drawBehind {
+            if (extra.ambientGlowLeft != Color.Transparent) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(extra.ambientGlowLeft, Color.Transparent),
+                        center = Offset(size.width * 0.18f, size.height * 0.12f),
+                        radius = size.width * 0.75f
+                    ),
+                    radius = size.width * 0.75f,
+                    center = Offset(size.width * 0.18f, size.height * 0.12f)
+                )
+            }
+            if (extra.ambientGlowRight != Color.Transparent) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(extra.ambientGlowRight, Color.Transparent),
+                        center = Offset(size.width * 0.86f, size.height * 0.14f),
+                        radius = size.width * 0.70f
+                    ),
+                    radius = size.width * 0.70f,
+                    center = Offset(size.width * 0.86f, size.height * 0.14f)
+                )
+            }
+        }
     )
 }

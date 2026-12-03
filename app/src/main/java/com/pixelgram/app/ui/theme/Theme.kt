@@ -1,7 +1,9 @@
 package com.pixelgram.app.ui.theme
 
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -20,30 +22,43 @@ data class PixelExtraColors(
     val bubbleIn: Color,
     val bubbleInText: Color,
     val pillOutline: Color,
-    val dockSurface: Color
+    val dockSurface: Color,
+    val ambientGlowLeft: Color = Color.Transparent,
+    val ambientGlowRight: Color = Color.Transparent
 )
 
 val LocalPixelColors = staticCompositionLocalOf {
     PixelExtraColors(
-        chatCanvas = PixelColors.DarkChatCanvas,
-        cardSurface = PixelColors.DarkCard,
-        elevatedSurface = PixelColors.DarkElevated,
-        bubbleOut = Color(0xFFC4D7B2),
-        bubbleOutText = Color(0xFF16220E),
-        bubbleIn = Color(0xFF212426),
-        bubbleInText = PixelColors.DarkOnSurface,
-        pillOutline = PixelColors.DarkOutlineStrong,
-        dockSurface = Color(0xEB16181B)
+        chatCanvas = PixelColors.EspressoLightBg,
+        cardSurface = PixelColors.EspressoLightCard,
+        elevatedSurface = Color(0xFFEBD5C3),
+        bubbleOut = Color(0xFF6E3E1F),
+        bubbleOutText = PixelColors.EspressoLightBg,
+        bubbleIn = Color(0xFFF4E2D3),
+        bubbleInText = PixelColors.EspressoLightInk,
+        pillOutline = Color(0x1F3C2314),
+        dockSurface = PixelColors.EspressoDockBg
     )
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PixelGramTheme(
-    darkTheme: Boolean = true,
-    accent: PixelAccent = PixelAccent.SAGE,
+    darkTheme: Boolean = false,
+    accent: PixelAccent = PixelAccent.ESPRESSO,
     content: @Composable () -> Unit
 ) {
     val (primary, onPrimary, primaryContainer, onPrimaryContainer) = when (accent) {
+        PixelAccent.ESPRESSO -> if (darkTheme) {
+            listOf(Color(0xFFE5B896), Color(0xFF28180E), Color(0xFF6E3E1F), Color(0xFFFDF1E7))
+        } else {
+            listOf(Color(0xFF6E3E1F), PixelColors.EspressoLightBg, Color(0xFFEBD5C3), PixelColors.EspressoLightInk)
+        }
+        PixelAccent.PLUM -> if (darkTheme) {
+            listOf(Color(0xFFF2B8D4), Color(0xFF250B16), Color(0xFF5C2C40), Color(0xFFFDF2F6))
+        } else {
+            listOf(Color(0xFF5C2C40), PixelColors.PlumLightBg, Color(0xFFEED5E0), PixelColors.PlumLightInk)
+        }
         PixelAccent.SAGE -> if (darkTheme) {
             listOf(Color(0xFFC4D7B2), Color(0xFF16220E), Color(0xFF35412E), Color(0xFFD8E9C8))
         } else {
@@ -61,18 +76,37 @@ fun PixelGramTheme(
         }
     }
 
+    val surfaceBg = when {
+        darkTheme -> PixelColors.DarkSurface
+        accent == PixelAccent.ESPRESSO -> PixelColors.EspressoLightBg
+        accent == PixelAccent.PLUM -> PixelColors.PlumLightBg
+        else -> PixelColors.LightSurface
+    }
+    val onSurfaceInk = when {
+        darkTheme -> PixelColors.DarkOnSurface
+        accent == PixelAccent.ESPRESSO -> PixelColors.EspressoLightInk
+        accent == PixelAccent.PLUM -> PixelColors.PlumLightInk
+        else -> PixelColors.LightOnSurface
+    }
+    val onSurfaceMute = when {
+        darkTheme -> PixelColors.DarkOnSurfaceVariant
+        accent == PixelAccent.ESPRESSO -> PixelColors.EspressoLightMute
+        accent == PixelAccent.PLUM -> PixelColors.PlumLightMute
+        else -> PixelColors.LightOnSurfaceVariant
+    }
+
     val scheme = if (darkTheme) {
         darkColorScheme(
             primary = primary,
             onPrimary = onPrimary,
             primaryContainer = primaryContainer,
             onPrimaryContainer = onPrimaryContainer,
-            background = PixelColors.DarkSurface,
-            surface = PixelColors.DarkSurface,
+            background = surfaceBg,
+            surface = surfaceBg,
             surfaceVariant = PixelColors.DarkElevated,
-            onBackground = PixelColors.DarkOnSurface,
-            onSurface = PixelColors.DarkOnSurface,
-            onSurfaceVariant = PixelColors.DarkOnSurfaceVariant,
+            onBackground = onSurfaceInk,
+            onSurface = onSurfaceInk,
+            onSurfaceVariant = onSurfaceMute,
             outline = PixelColors.DarkOutline,
             outlineVariant = PixelColors.DarkOutlineStrong
         )
@@ -81,20 +115,20 @@ fun PixelGramTheme(
             primary = primary,
             onPrimary = onPrimary,
             primaryContainer = primaryContainer,
-            onPrimaryContainer = onPrimaryContainer,
-            background = PixelColors.LightSurface,
-            surface = PixelColors.LightSurface,
-            surfaceVariant = PixelColors.LightElevated,
-            onBackground = PixelColors.LightOnSurface,
-            onSurface = PixelColors.LightOnSurface,
-            onSurfaceVariant = PixelColors.LightOnSurfaceVariant,
+            onPrimaryContainer = onSurfaceInk,
+            background = surfaceBg,
+            surface = surfaceBg,
+            surfaceVariant = primaryContainer,
+            onBackground = onSurfaceInk,
+            onSurface = onSurfaceInk,
+            onSurfaceVariant = onSurfaceMute,
             outline = PixelColors.LightOutline,
             outlineVariant = PixelColors.LightOutlineStrong
         )
     }
 
-    val extra = if (darkTheme) {
-        PixelExtraColors(
+    val extra = when {
+        darkTheme -> PixelExtraColors(
             chatCanvas = PixelColors.DarkChatCanvas,
             cardSurface = PixelColors.DarkCard,
             elevatedSurface = PixelColors.DarkElevated,
@@ -103,10 +137,37 @@ fun PixelGramTheme(
             bubbleIn = Color(0xFF212426),
             bubbleInText = PixelColors.DarkOnSurface,
             pillOutline = PixelColors.DarkOutlineStrong,
-            dockSurface = Color(0xEB16181B)
+            dockSurface = if (accent == PixelAccent.PLUM) PixelColors.PlumDockBg else if (accent == PixelAccent.ESPRESSO) PixelColors.EspressoDockBg else Color(0xEB16181B),
+            ambientGlowLeft = if (accent == PixelAccent.PLUM) PixelColors.PlumGlowLeft.copy(alpha = 0.22f) else Color.Transparent,
+            ambientGlowRight = if (accent == PixelAccent.PLUM) PixelColors.PlumGlowRight.copy(alpha = 0.18f) else Color.Transparent
         )
-    } else {
-        PixelExtraColors(
+        accent == PixelAccent.ESPRESSO -> PixelExtraColors(
+            chatCanvas = PixelColors.EspressoLightBg,
+            cardSurface = PixelColors.EspressoLightCard,
+            elevatedSurface = Color(0xFFEBD5C3),
+            bubbleOut = Color(0xFF6E3E1F),
+            bubbleOutText = PixelColors.EspressoLightBg,
+            bubbleIn = Color(0xFFF4E2D3),
+            bubbleInText = PixelColors.EspressoLightInk,
+            pillOutline = Color(0x1F3C2314),
+            dockSurface = PixelColors.EspressoDockBg,
+            ambientGlowLeft = Color(0x4AEBC39B),
+            ambientGlowRight = Color(0x3ADCAF82)
+        )
+        accent == PixelAccent.PLUM -> PixelExtraColors(
+            chatCanvas = PixelColors.PlumLightBg,
+            cardSurface = PixelColors.PlumLightCard,
+            elevatedSurface = Color(0xFFEED5E0),
+            bubbleOut = Color(0xFF5C2C40),
+            bubbleOutText = PixelColors.PlumLightBg,
+            bubbleIn = Color(0xFFF5E2EA),
+            bubbleInText = PixelColors.PlumLightInk,
+            pillOutline = Color(0x1F38212E),
+            dockSurface = PixelColors.PlumDockBg,
+            ambientGlowLeft = PixelColors.PlumGlowLeft,
+            ambientGlowRight = PixelColors.PlumGlowRight
+        )
+        else -> PixelExtraColors(
             chatCanvas = PixelColors.LightChatCanvas,
             cardSurface = PixelColors.LightCard,
             elevatedSurface = PixelColors.LightElevated,
@@ -120,7 +181,10 @@ fun PixelGramTheme(
     }
 
     CompositionLocalProvider(LocalPixelColors provides extra) {
-        MaterialTheme(colorScheme = scheme) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = MotionScheme.expressive()
+        ) {
             CompositionLocalProvider(LocalContentColor provides scheme.onSurface) {
                 content()
             }
