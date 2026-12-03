@@ -183,14 +183,14 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
-                                    onClick = { auth.sendPhone(phone.trim()) },
+                                    onClick = { auth.submitPhone(phone.trim()) },
                                     enabled = !ui.busy && phone.length >= 5,
                                     modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
                                     Text(if (ui.busy) "Sending..." else "Next")
                                 }
                                 TextButton(
-                                    onClick = { auth.useQr() },
+                                    onClick = { auth.requestQr() },
                                     modifier = Modifier.align(Alignment.CenterHorizontally)
                                 ) {
                                     Text("Sign in with QR link")
@@ -214,7 +214,7 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
-                                    onClick = { auth.sendCode(code.trim()) },
+                                    onClick = { auth.submitCode(code.trim()) },
                                     enabled = !ui.busy && code.isNotBlank(),
                                     modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
@@ -225,7 +225,7 @@ fun AuthScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     TextButton(onClick = { auth.resendCode() }) { Text("Resend code") }
-                                    TextButton(onClick = { auth.editPhone() }) { Text("Edit number") }
+                                    TextButton(onClick = { auth.backToPhone() }) { Text("Edit number") }
                                 }
                             }
 
@@ -244,7 +244,7 @@ fun AuthScreen(
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Button(
-                                    onClick = { auth.sendPassword(pwd) },
+                                    onClick = { auth.submitPassword(pwd) },
                                     enabled = !ui.busy && pwd.isNotBlank(),
                                     modifier = Modifier.fillMaxWidth().height(48.dp)
                                 ) {
@@ -269,7 +269,7 @@ fun AuthScreen(
                                     Text(step.link, fontSize = 12.sp)
                                 }
                                 OutlinedButton(
-                                    onClick = { auth.usePhone() },
+                                    onClick = { auth.backToPhone() },
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text("Use phone number instead")
@@ -279,7 +279,7 @@ fun AuthScreen(
                             is AuthStep.Unsupported -> {
                                 Text("Auth Step Unsupported", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                                 Text(step.reason, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                OutlinedButton(onClick = { auth.editPhone() }) { Text("Reset") }
+                                OutlinedButton(onClick = { auth.backToPhone() }) { Text("Reset") }
                             }
 
                             AuthStep.Ready -> Unit

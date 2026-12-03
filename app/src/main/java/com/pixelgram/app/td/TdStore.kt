@@ -169,8 +169,6 @@ class TdStore(
         EmojiTaps.client = td
         scope.launch(worker) { td.updates.collect(::apply) }
         scope.launch(worker) { dirty.sample(50).collect { publish() } }
-            scope.launch(worker) { hidden.state.collect { touch() } }
-        }
     }
 
     fun touch() {
@@ -266,13 +264,9 @@ class TdStore(
         val allSorted = lists.mapValues { (_, rows) -> rows.sortedByDescending { it.order } }
         val allChats = allSorted.values.flatten().distinctBy { it.id }.sortedByDescending { it.order }
         val visibleUnread = (unread.keys + allSorted.keys).associateWith { key ->
-            val total = unread[key] ?: allSorted[key].orEmpty().let { rows ->
+            unread[key] ?: allSorted[key].orEmpty().let { rows ->
                 UnreadInfo(rows.count { it.unread > 0 }, rows.count { it.unread > 0 && !it.muted })
             }
-            UnreadInfo(
-                (total.chats - hiddenUnread.size).coerceAtLeast(0),
-                (total.unmuted - hiddenUnread.count { !it.muted }).coerceAtLeast(0),
-            )
         }
         val userInfo = users.mapValues { (id, user) ->
             val info = user.info()
@@ -281,8 +275,8 @@ class TdStore(
             localPhoto(id)?.let { named.copy(localPhoto = it) } ?: named
         }
 
-        snapshotFlow.value = StoreSnapshot(sorted, folders, userInfo, HashMap(files), meId, visibleUnread, HashMap(progress), allChats)
-        val wanted = sorted[LIST_MAIN].orEmpty().take(60).mapNotNull { it.photoFileId.takeIf { id -> id != 0 } }
+        snapshotFlow.value = StoreSnapshot(allSorted, folders, userInfo, HashMap(files), meId, visibleUnread, HashMap(progress), allChats)
+        val wanted = allSorted[LIST_MAIN].orEmpty().take(60).mapNotNull { it.photoFileId.takeIf { id -> id != 0 } }
         for (id in wanted) requestFile(id)
     }
 
