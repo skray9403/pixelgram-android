@@ -2,6 +2,14 @@ package com.pixelgram.app.ui.navigation
 
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -50,6 +58,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.ContextMenuEntry
 import com.pixelgram.app.ui.components.ContextMenuRequest
 import com.pixelgram.app.ui.components.DockRightMode
@@ -68,6 +77,7 @@ import com.pixelgram.app.ui.screens.SettingsHubScreen
 import com.pixelgram.app.ui.screens.SettingsSubRoute
 import com.pixelgram.app.ui.screens.SettingsSubScreen
 import com.pixelgram.app.ui.theme.LocalPixelColors
+import com.pixelgram.app.ui.theme.MotionTokens
 import com.pixelgram.app.ui.theme.PixelAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -119,13 +129,21 @@ fun PixelGramApp(
         }
     }
 
+    var isForwardNav by remember { mutableStateOf(true) }
+
     fun navigate(route: AppRoute) {
         isDockCompact = false
-        if (backStack.lastOrNull() != route) backStack.add(route)
+        if (backStack.lastOrNull() != route) {
+            isForwardNav = true
+            backStack.add(route)
+        }
     }
 
     fun popBack() {
-        if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
+        if (backStack.size > 1) {
+            isForwardNav = false
+            backStack.removeAt(backStack.lastIndex)
+        }
     }
 
     PredictiveBackHandler(enabled = backStack.size > 1) { progressFlow ->
@@ -305,6 +323,8 @@ fun PixelGramApp(
     val liveTabPos = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
+
         if (p > 0.002f && previousRoute != null) {
             Box(
                 modifier = Modifier
@@ -334,7 +354,23 @@ fun PixelGramApp(
                     alpha = if (p < 0.62f) 1f - p * 0.12f else max(0f, 1f - (p - 0.52f) * 2.1f)
                 }
         ) {
-            RenderRoute(currentRoute)
+            AnimatedContent(
+                targetState = currentRoute,
+                transitionSpec = {
+                    val dir = if (isForwardNav) 1 else -1
+                    (slideInHorizontally(MotionTokens.spatial()) { fullW -> dir * (fullW / 4) } +
+                        scaleIn(MotionTokens.spatial(), initialScale = if (isForwardNav) 0.95f else 0.97f) +
+                        fadeIn(MotionTokens.effects()))
+                        .togetherWith(
+                            slideOutHorizontally(MotionTokens.spatial()) { fullW -> -dir * (fullW / 5) } +
+                                scaleOut(MotionTokens.spatial(), targetScale = 0.96f) +
+                                fadeOut(MotionTokens.effects())
+                        )
+                },
+                label = "routeTransition"
+            ) { route ->
+                RenderRoute(route)
+            }
         }
 
         // Single Root-Mounted Zero-Sum 324dp Dock

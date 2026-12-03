@@ -4,8 +4,10 @@ import androidx.compose.animation.core.SpringSpec
 import androidx.compose.animation.core.spring
 
 object MotionTokens {
-    fun <T> dockZeroSum(): SpringSpec<T> = spring(dampingRatio = 0.95f, stiffness = 920f)
-    fun <T> micro(): SpringSpec<T> = spring(dampingRatio = 0.82f, stiffness = 900f)
-    fun <T> spatial(): SpringSpec<T> = spring(dampingRatio = 0.76f, stiffness = 420f)
-    fun <T> dismiss(): SpringSpec<T> = spring(dampingRatio = 0.88f, stiffness = 650f)
+    // Material 3 Expressive spring physics: noticeable, fluid, non-instantaneous
+    fun <T> dockZeroSum(): SpringSpec<T> = spring(dampingRatio = 0.74f, stiffness = 460f)
+    fun <T> micro(): SpringSpec<T> = spring(dampingRatio = 0.78f, stiffness = 620f)
+    fun <T> spatial(): SpringSpec<T> = spring(dampingRatio = 0.72f, stiffness = 360f)
+    fun <T> effects(): SpringSpec<T> = spring(dampingRatio = 1.0f, stiffness = 420f)
+    fun <T> dismiss(): SpringSpec<T> = spring(dampingRatio = 0.85f, stiffness = 520f)
 }

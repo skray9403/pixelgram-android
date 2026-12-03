@@ -19,9 +19,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -50,12 +52,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.data.ChatMessage
 import com.pixelgram.app.ui.data.GroupPos
 import com.pixelgram.app.ui.theme.LocalPixelColors
+import com.pixelgram.app.ui.theme.MotionTokens
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -79,40 +83,87 @@ fun ChatThreadScreen(
     }
 
     Box(modifier = Modifier.fillMaxSize().background(extra.chatCanvas)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusTop + 68.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            contentPadding = PaddingValues(top = statusTop + 76.dp, bottom = navBottom + 100.dp, start = 14.dp, end = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(0.dp)
         ) {
-            item {
+            item(key = "thread_header") {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Today · 09:02 am", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Today · 09:02 am", fontSize = 11.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Row(
-                        modifier = Modifier.padding(top = 3.dp),
+                        modifier = Modifier.padding(top = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         Icon(Icons.Rounded.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
-                        Text("Encrypted chat with ${chat.name}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("End-to-end encrypted with ${chat.name}", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
 
-            items(messages, key = { it.id }) { msg ->
+            itemsIndexed(messages, key = { _, it -> it.id }) { index, msg ->
                 var msgRect by remember { mutableStateOf(Rect.Zero) }
-                val shape = when {
-                    msg.isOutgoing && msg.groupPosition == GroupPos.TOP -> RoundedCornerShape(19.dp, 19.dp, 5.dp, 19.dp)
-                    msg.isOutgoing && msg.groupPosition == GroupPos.BOTTOM -> RoundedCornerShape(19.dp, 5.dp, 19.dp, 19.dp)
-                    else -> RoundedCornerShape(19.dp)
+                val prev = if (index > 0) messages[index - 1] else null
+                val next = if (index < messages.lastIndex) messages[index + 1] else null
+                val samePrev = prev != null && prev.isOutgoing == msg.isOutgoing
+                val sameNext = next != null && next.isOutgoing == msg.isOutgoing
+                val topGap = when {
+                    prev == null -> 0.dp
+                    samePrev -> 3.dp
+                    else -> 12.dp
                 }
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = if (msg.isOutgoing) Alignment.CenterEnd else Alignment.CenterStart
+
+                val shape = if (msg.isOutgoing) {
+                    RoundedCornerShape(
+                        topStart = 20.dp,
+                        topEnd = if (samePrev) 6.dp else 20.dp,
+                        bottomEnd = if (sameNext) 6.dp else 20.dp,
+                        bottomStart = 20.dp
+                    )
+                } else {
+                    RoundedCornerShape(
+                        topStart = if (samePrev) 6.dp else 20.dp,
+                        topEnd = 20.dp,
+                        bottomEnd = 20.dp,
+                        bottomStart = if (sameNext) 6.dp else 20.dp
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = MotionTokens.effects(),
+                            placementSpec = MotionTokens.spatial(),
+                            fadeOutSpec = MotionTokens.effects()
+                        )
+                        .padding(top = topGap),
+                    horizontalArrangement = if (msg.isOutgoing) Arrangement.End else Arrangement.Start,
+                    verticalAlignment = Alignment.Bottom
                 ) {
+                    if (!msg.isOutgoing) {
+                        if (!sameNext) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(chat.avatarColor),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(chat.initials, color = chat.avatarTextColor, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Spacer(Modifier.width(28.dp))
+                        }
+                        Spacer(Modifier.width(8.dp))
+                    }
+
                     Column(
                         modifier = Modifier
                             .widthIn(max = 280.dp)
@@ -120,19 +171,19 @@ fun ChatThreadScreen(
                             .clip(shape)
                             .background(if (msg.isOutgoing) extra.bubbleOut else extra.bubbleIn)
                             .combinedClickable(onClick = {}, onLongClick = { onLongPressMessage(msg, msgRect) })
-                            .padding(horizontal = 13.dp, vertical = 8.dp)
+                            .padding(horizontal = 15.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = msg.text,
                             fontSize = messageFontSizeSp.sp,
-                            lineHeight = (messageFontSizeSp * 1.38f).sp,
+                            lineHeight = (messageFontSizeSp * 1.4f).sp,
                             color = if (msg.isOutgoing) extra.bubbleOutText else extra.bubbleInText
                         )
                         Text(
                             text = if (msg.isOutgoing) "${msg.time} ✓✓" else msg.time,
                             fontSize = 10.sp,
-                            color = (if (msg.isOutgoing) extra.bubbleOutText else extra.bubbleInText).copy(alpha = 0.65f),
-                            modifier = Modifier.align(Alignment.End).padding(top = 2.dp)
+                            color = (if (msg.isOutgoing) extra.bubbleOutText else extra.bubbleInText).copy(alpha = 0.68f),
+                            modifier = Modifier.align(Alignment.End).padding(top = 3.dp)
                         )
                     }
                 }
@@ -157,7 +208,7 @@ fun ChatThreadScreen(
                 modifier = Modifier.height(46.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
                 shadowElevation = 4.dp
             ) {
@@ -185,7 +236,7 @@ fun ChatThreadScreen(
                             text = if (chat.isOnline) "online" else "recently",
                             fontSize = 11.sp,
                             lineHeight = 12.sp,
-                            color = MaterialTheme.colorScheme.primary
+                            color = extra.onDockSurface.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -195,7 +246,7 @@ fun ChatThreadScreen(
                 modifier = Modifier.height(44.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
                 shadowElevation = 4.dp
             ) {

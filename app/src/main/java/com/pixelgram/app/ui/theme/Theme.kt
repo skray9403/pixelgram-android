@@ -23,6 +23,8 @@ data class PixelExtraColors(
     val bubbleInText: Color,
     val pillOutline: Color,
     val dockSurface: Color,
+    val onDockSurface: Color,
+    val dockActivePill: Color,
     val ambientGlowLeft: Color = Color.Transparent,
     val ambientGlowRight: Color = Color.Transparent
 )
@@ -37,7 +39,9 @@ val LocalPixelColors = staticCompositionLocalOf {
         bubbleIn = Color(0xFFF4E2D3),
         bubbleInText = PixelColors.EspressoLightInk,
         pillOutline = Color(0x1F3C2314),
-        dockSurface = PixelColors.EspressoDockBg
+        dockSurface = PixelColors.EspressoDockBg,
+        onDockSurface = PixelColors.EspressoLightBg,
+        dockActivePill = Color(0xFF6E3E1F)
     )
 }
 
@@ -138,6 +142,8 @@ fun PixelGramTheme(
             bubbleInText = PixelColors.DarkOnSurface,
             pillOutline = PixelColors.DarkOutlineStrong,
             dockSurface = if (accent == PixelAccent.PLUM) PixelColors.PlumDockBg else if (accent == PixelAccent.ESPRESSO) PixelColors.EspressoDockBg else Color(0xEB16181B),
+            onDockSurface = PixelColors.DarkOnSurface,
+            dockActivePill = if (accent == PixelAccent.PLUM) Color(0xFF5C2C40) else if (accent == PixelAccent.ESPRESSO) Color(0xFF6E3E1F) else PixelColors.DarkElevated,
             ambientGlowLeft = if (accent == PixelAccent.PLUM) PixelColors.PlumGlowLeft.copy(alpha = 0.22f) else Color.Transparent,
             ambientGlowRight = if (accent == PixelAccent.PLUM) PixelColors.PlumGlowRight.copy(alpha = 0.18f) else Color.Transparent
         )
@@ -151,6 +157,8 @@ fun PixelGramTheme(
             bubbleInText = PixelColors.EspressoLightInk,
             pillOutline = Color(0x1F3C2314),
             dockSurface = PixelColors.EspressoDockBg,
+            onDockSurface = PixelColors.EspressoLightBg,
+            dockActivePill = Color(0xFF6E3E1F),
             ambientGlowLeft = Color(0x4AEBC39B),
             ambientGlowRight = Color(0x3ADCAF82)
         )
@@ -164,6 +172,8 @@ fun PixelGramTheme(
             bubbleInText = PixelColors.PlumLightInk,
             pillOutline = Color(0x1F38212E),
             dockSurface = PixelColors.PlumDockBg,
+            onDockSurface = PixelColors.PlumLightBg,
+            dockActivePill = Color(0xFF5C2C40),
             ambientGlowLeft = PixelColors.PlumGlowLeft,
             ambientGlowRight = PixelColors.PlumGlowRight
         )
@@ -176,7 +186,9 @@ fun PixelGramTheme(
             bubbleIn = Color(0xFFEFF2F5),
             bubbleInText = PixelColors.LightOnSurface,
             pillOutline = PixelColors.LightOutlineStrong,
-            dockSurface = Color(0xF5FFFFFF)
+            dockSurface = Color(0xF5FFFFFF),
+            onDockSurface = PixelColors.LightOnSurface,
+            dockActivePill = PixelColors.LightElevated
         )
     }
 

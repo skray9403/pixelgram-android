@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.theme.LocalPixelColors
@@ -74,10 +75,10 @@ enum class SettingsSubRoute(val title: String) {
 }
 
 fun groupShape(index: Int, total: Int): Shape = when {
-    total <= 1 -> RoundedCornerShape(20.dp)
-    index == 0 -> RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomStart = 7.dp, bottomEnd = 7.dp)
-    index == total - 1 -> RoundedCornerShape(topStart = 7.dp, topEnd = 7.dp, bottomStart = 20.dp, bottomEnd = 20.dp)
-    else -> RoundedCornerShape(7.dp)
+    total <= 1 -> RoundedCornerShape(22.dp)
+    index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
+    index == total - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
+    else -> RoundedCornerShape(6.dp)
 }
 
 @Composable
@@ -104,7 +105,7 @@ fun PixelSettingRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = 62.dp)
             .clip(shape)
             .background(extra.cardSurface)
             .clickable(onClick = onClick)
@@ -146,6 +147,7 @@ fun SettingsHubScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
@@ -173,7 +175,7 @@ fun SettingsHubScreen(
                     PixelSettingRow("Mark all as read", "Clear 14 unread badges", Icons.Rounded.DoneAll, groupShape(2, 3)) { onActionToast("Marked all read") }
                 }
 
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(20.dp))
                 PixelSectionLabel("pixelGram Settings")
                 val items = listOf(
                     Triple(SettingsSubRoute.ACCOUNT, "Number, username, bio", Icons.Rounded.Person),
@@ -217,6 +219,7 @@ fun SettingsSubScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)

@@ -32,7 +32,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -61,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.data.ChatItem
@@ -101,44 +102,46 @@ fun ChatsScreen(
     LaunchedEffect(scrolledPast) { onCompactChange(scrolledPast) }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = statusTop + 64.dp,
-                bottom = navBottom + 96.dp,
-                start = 12.dp,
-                end = 12.dp
+                top = statusTop + 72.dp,
+                bottom = navBottom + 104.dp,
+                start = 16.dp,
+                end = 16.dp
             ),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            item {
+            item(key = "folder_chips") {
                 LazyRow(
-                    modifier = Modifier.padding(bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.padding(bottom = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(folders) { (folder, count) ->
+                    items(folders.size) { idx ->
+                        val (folder, count) = folders[idx]
                         val selected = selectedFolder == folder
                         val corner by animateDpAsState(
-                            targetValue = if (selected) 999.dp else 10.dp,
+                            targetValue = if (selected) 999.dp else 12.dp,
                             animationSpec = MotionTokens.dockZeroSum(),
                             label = "chipCorner"
                         )
                         Surface(
                             onClick = { selectedFolder = folder },
-                            modifier = Modifier.height(32.dp),
+                            modifier = Modifier.height(34.dp),
                             shape = RoundedCornerShape(corner),
                             color = if (selected) extra.elevatedSurface else extra.cardSurface,
                             border = BorderStroke(1.dp, if (selected) extra.pillOutline else MaterialTheme.colorScheme.outline)
                         ) {
                             Row(
-                                modifier = Modifier.padding(horizontal = 11.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = folder,
-                                    fontSize = 12.5.sp,
+                                    fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                                     color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -146,7 +149,7 @@ fun ChatsScreen(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 5.5.dp, vertical = 1.dp)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
                                 ) {
                                     Text(count.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
                                 }
@@ -156,36 +159,43 @@ fun ChatsScreen(
                 }
             }
 
-            items(filteredChats, key = { it.id }) { chat ->
+            itemsIndexed(filteredChats, key = { _, it -> it.id }) { index, chat ->
                 var rowRect by remember { mutableStateOf(Rect.Zero) }
+                val cardShape = groupShape(index, filteredChats.size)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = MotionTokens.effects(),
+                            placementSpec = MotionTokens.spatial(),
+                            fadeOutSpec = MotionTokens.effects()
+                        )
                         .onGloballyPositioned { rowRect = it.boundsInRoot() }
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(cardShape)
+                        .background(extra.cardSurface)
                         .combinedClickable(
                             onClick = { onOpenChat(chat) },
                             onLongClick = { onLongPressChat(chat, rowRect) }
                         )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    Box(modifier = Modifier.size(42.dp)) {
+                    Box(modifier = Modifier.size(48.dp)) {
                         Box(
                             modifier = Modifier.fillMaxSize().clip(CircleShape).background(chat.avatarColor),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(chat.initials, color = chat.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                            Text(chat.initials, color = chat.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
                         if (chat.isOnline) {
                             Box(
                                 modifier = Modifier
-                                    .size(10.dp)
+                                    .size(12.dp)
                                     .align(Alignment.BottomEnd)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.primary)
-                                    .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape)
+                                    .border(2.dp, extra.cardSurface, CircleShape)
                             )
                         }
                     }
@@ -198,46 +208,52 @@ fun ChatsScreen(
                             Row(
                                 modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
                                     text = chat.name,
-                                    fontSize = 14.5.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 15.sp,
+                                    fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 if (chat.isMuted) {
-                                    Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(12.dp))
+                                    Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
                                 }
                             }
-                            Text(chat.time, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(
+                                text = chat.time,
+                                fontSize = 11.5.sp,
+                                fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (chat.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 1.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = chat.preview,
-                                fontSize = 12.5.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 13.sp,
+                                color = if (chat.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = if (chat.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                             if (chat.unreadCount > 0) {
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(10.dp))
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
                                         .background(if (chat.isMuted) extra.elevatedSurface else MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         chat.unreadCount.toString(),
-                                        fontSize = 10.sp,
+                                        fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = if (chat.isMuted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary
                                     )
@@ -266,11 +282,11 @@ fun ChatsScreen(
                 modifier = Modifier.height(40.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
                 shadowElevation = 4.dp
             ) {
-                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
                     Text("pixelGram", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
                 }
             }
@@ -294,12 +310,12 @@ fun ChatsScreen(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 74.dp)
+                .padding(end = 16.dp, bottom = 78.dp)
         ) {
             Surface(
                 onClick = onNewChatClick,
-                modifier = Modifier.height(44.dp),
-                shape = RoundedCornerShape(15.dp),
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = extra.elevatedSurface,
                 contentColor = MaterialTheme.colorScheme.onSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),

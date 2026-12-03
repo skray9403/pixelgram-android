@@ -22,7 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,10 +49,12 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.data.ContactItem
 import com.pixelgram.app.ui.theme.LocalPixelColors
+import com.pixelgram.app.ui.theme.MotionTokens
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -79,38 +81,45 @@ fun ContactsScreen(
     LaunchedEffect(scrolledPast) { onCompactChange(scrolledPast) }
 
     Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusTop + 64.dp, bottom = navBottom + 96.dp, start = 12.dp, end = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(1.dp)
+            contentPadding = PaddingValues(top = statusTop + 72.dp, bottom = navBottom + 104.dp, start = 16.dp, end = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            items(contacts, key = { it.id }) { contact ->
+            itemsIndexed(contacts, key = { _, it -> it.id }) { index, contact ->
                 var rowRect by remember { mutableStateOf(Rect.Zero) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = MotionTokens.effects(),
+                            placementSpec = MotionTokens.spatial(),
+                            fadeOutSpec = MotionTokens.effects()
+                        )
                         .onGloballyPositioned { rowRect = it.boundsInRoot() }
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(groupShape(index, contacts.size))
+                        .background(extra.cardSurface)
                         .combinedClickable(
                             onClick = { onSelectContact(contact) },
                             onLongClick = { onLongPressContact(contact, rowRect) }
                         )
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(
-                        modifier = Modifier.size(42.dp).clip(CircleShape).background(contact.avatarColor),
+                        modifier = Modifier.size(48.dp).clip(CircleShape).background(contact.avatarColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(contact.initials, color = contact.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text(contact.initials, color = contact.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                     }
-                    Column {
-                        Text(contact.name, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(contact.name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                         Text(
                             contact.status,
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             color = if (contact.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
@@ -134,7 +143,7 @@ fun ContactsScreen(
                 modifier = Modifier.height(40.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
                 shadowElevation = 4.dp
             ) {
@@ -148,7 +157,7 @@ fun ContactsScreen(
                     modifier = Modifier.size(40.dp).onGloballyPositioned { menuBtnRect = it.boundsInRoot() },
                     shape = CircleShape,
                     color = extra.dockSurface,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    contentColor = extra.onDockSurface,
                     border = BorderStroke(1.dp, extra.pillOutline),
                     shadowElevation = 4.dp
                 ) {

@@ -1,6 +1,12 @@
 package com.pixelgram.app.ui.components
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -226,7 +232,7 @@ fun PersistentZeroSumDock(
                     .graphicsLayer { alpha = leftAlpha },
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = if (lw >= 4f) BorderStroke(1.dp, extra.pillOutline) else null,
                 shadowElevation = if (lw >= 4f) 6.dp else 0.dp
             ) {
@@ -235,7 +241,7 @@ fun PersistentZeroSumDock(
                         modifier = Modifier.fillMaxSize().clickable(onClick = onBack),
                         contentAlignment = Alignment.Center
                     ) {
-                        MorphingBackCloseIcon(morph = aMorph.value, tint = MaterialTheme.colorScheme.onSurface)
+                        MorphingBackCloseIcon(morph = aMorph.value, tint = extra.onDockSurface)
                     }
                 }
             }
@@ -249,7 +255,7 @@ fun PersistentZeroSumDock(
                     .height(52.dp),
                 shape = CircleShape,
                 color = extra.dockSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = BorderStroke(1.dp, extra.pillOutline),
                 shadowElevation = 6.dp
             ) {
@@ -267,7 +273,7 @@ fun PersistentZeroSumDock(
                                     .fillMaxHeight()
                                     .graphicsLayer { translationX = size.width * effectiveTabPos }
                                     .clip(CircleShape)
-                                    .background(extra.elevatedSurface)
+                                    .background(extra.dockActivePill)
                             )
                             Row(modifier = Modifier.fillMaxSize()) {
                                 Row(
@@ -283,7 +289,7 @@ fun PersistentZeroSumDock(
                                         text = "Chats",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (effectiveTabPos < 0.5f) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (effectiveTabPos < 0.5f) extra.onDockSurface else extra.onDockSurface.copy(alpha = 0.62f)
                                     )
                                     if (unreadCount > 0) {
                                         Spacer(Modifier.width(6.dp))
@@ -309,7 +315,7 @@ fun PersistentZeroSumDock(
                                         text = "Contacts",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (effectiveTabPos >= 0.5f) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (effectiveTabPos >= 0.5f) extra.onDockSurface else extra.onDockSurface.copy(alpha = 0.62f)
                                     )
                                 }
                             }
@@ -328,12 +334,12 @@ fun PersistentZeroSumDock(
                                 value = searchQuery,
                                 onValueChange = onSearchQueryChange,
                                 singleLine = true,
-                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
+                                textStyle = TextStyle(color = extra.onDockSurface, fontSize = 14.sp),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.fillMaxWidth(),
                                 decorationBox = { inner ->
                                     if (searchQuery.isEmpty()) {
-                                        Text("Search chats...", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                        Text("Search chats...", color = extra.onDockSurface.copy(alpha = 0.6f), fontSize = 14.sp)
                                     }
                                     inner()
                                 }
@@ -350,18 +356,18 @@ fun PersistentZeroSumDock(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             IconButton(onClick = onAttachClick, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Attach", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.AddCircleOutline, contentDescription = "Attach", tint = extra.onDockSurface.copy(alpha = 0.78f), modifier = Modifier.size(20.dp))
                             }
                             BasicTextField(
                                 value = composerText,
                                 onValueChange = onComposerTextChange,
                                 singleLine = true,
-                                textStyle = TextStyle(color = MaterialTheme.colorScheme.onSurface, fontSize = 14.sp),
+                                textStyle = TextStyle(color = extra.onDockSurface, fontSize = 14.sp),
                                 cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
                                 modifier = Modifier.weight(1f),
                                 decorationBox = { inner ->
                                     if (composerText.isEmpty()) {
-                                        Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+                                        Text("Message", color = extra.onDockSurface.copy(alpha = 0.6f), fontSize = 14.sp)
                                     }
                                     inner()
                                 }
@@ -370,7 +376,7 @@ fun PersistentZeroSumDock(
                                 onClick = { onComposerTextChange("$composerText 😊") },
                                 modifier = Modifier.size(34.dp)
                             ) {
-                                Icon(Icons.Rounded.SentimentSatisfiedAlt, contentDescription = "Emoji", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Rounded.SentimentSatisfiedAlt, contentDescription = "Emoji", tint = extra.onDockSurface.copy(alpha = 0.78f), modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -388,7 +394,7 @@ fun PersistentZeroSumDock(
                                 text = target.centerTitle,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
+                                color = extra.onDockSurface,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -417,14 +423,22 @@ fun PersistentZeroSumDock(
                     .graphicsLayer { alpha = rightAlpha },
                 shape = CircleShape,
                 color = rightBg,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                contentColor = extra.onDockSurface,
                 border = if (rw >= 4f && target.rightMode != DockRightMode.VOICE_SEND) {
                     BorderStroke(1.dp, extra.pillOutline)
                 } else null,
                 shadowElevation = if (rw >= 4f) 6.dp else 0.dp
             ) {
                 if (rw > 20f) {
-                    when (target.rightMode) {
+                    AnimatedContent(
+                        targetState = target.rightMode,
+                        transitionSpec = {
+                            (fadeIn(MotionTokens.micro()) + scaleIn(MotionTokens.micro(), initialScale = 0.78f))
+                                .togetherWith(fadeOut(MotionTokens.micro()) + scaleOut(MotionTokens.micro(), targetScale = 0.78f))
+                        },
+                        label = "dockRightMode"
+                    ) { mode ->
+                    when (mode) {
                         DockRightMode.SEARCH -> Box(
                             modifier = Modifier.fillMaxSize().clickable(onClick = onOpenSearch),
                             contentAlignment = Alignment.Center
@@ -439,12 +453,21 @@ fun PersistentZeroSumDock(
                             modifier = Modifier.fillMaxSize().clickable(onClick = onSendMessage),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = if (hasText) Icons.Rounded.Send else Icons.Rounded.GraphicEq,
-                                contentDescription = if (hasText) "Send" else "Voice",
-                                tint = if (hasText) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(20.dp)
-                            )
+                            AnimatedContent(
+                                targetState = hasText,
+                                transitionSpec = {
+                                    (fadeIn(MotionTokens.micro()) + scaleIn(MotionTokens.micro(), initialScale = 0.7f))
+                                        .togetherWith(fadeOut(MotionTokens.micro()) + scaleOut(MotionTokens.micro(), targetScale = 0.7f))
+                                },
+                                label = "voiceSendIcon"
+                            ) { sending ->
+                                Icon(
+                                    imageVector = if (sending) Icons.Rounded.Send else Icons.Rounded.GraphicEq,
+                                    contentDescription = if (sending) "Send" else "Voice",
+                                    tint = if (sending) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
 
                         DockRightMode.SETTINGS_MORE -> Box(
@@ -466,6 +489,7 @@ fun PersistentZeroSumDock(
                         }
 
                         DockRightMode.NONE -> Unit
+                    }
                     }
                 }
             }
