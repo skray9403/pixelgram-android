@@ -42,6 +42,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -55,9 +58,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.auth.AuthStep
+import com.pixelgram.app.backend.PixelBackend
+import com.pixelgram.app.backend.TdBridge
+import com.pixelgram.app.backend.TdBridge.toChatItem
+import com.pixelgram.app.backend.TdBridge.toChatMessage
+import com.pixelgram.app.td.LIST_MAIN
+import com.pixelgram.app.td.folderKey
 import com.pixelgram.app.ui.components.AmbientTopMeshGlow
 import com.pixelgram.app.ui.components.ContextMenuEntry
 import com.pixelgram.app.ui.components.ContextMenuRequest
@@ -67,7 +79,8 @@ import com.pixelgram.app.ui.components.LayeredContextMenuOverlay
 import com.pixelgram.app.ui.components.PersistentZeroSumDock
 import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.data.ChatMessage
-import com.pixelgram.app.ui.data.SampleData
+import com.pixelgram.app.ui.data.ContactItem
+import com.pixelgram.app.ui.screens.AuthScreen
 import com.pixelgram.app.ui.screens.ChatThreadScreen
 import com.pixelgram.app.ui.screens.ChatsScreen
 import com.pixelgram.app.ui.screens.ContactProfileScreen
@@ -81,6 +94,7 @@ import com.pixelgram.app.ui.theme.MotionTokens
 import com.pixelgram.app.ui.theme.PixelAccent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.drinkless.tdlib.TdApi
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
@@ -97,22 +111,119 @@ sealed class AppRoute {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PixelGramApp(
+    backend: PixelBackend,
     isDark: Boolean,
     onToggleDark: () -> Unit,
     accent: PixelAccent,
     onSelectAccent: (PixelAccent) -> Unit
 ) {
+    val authUi by backend.auth.state.collectAsState()
+    if (authUi.step != AuthStep.Ready) {
+        AuthScreen(ui = authUi, auth = backend.auth, td = backend.td)
+        return
+    }
+
+    val tdState by backend.store.state.collectAsState()
+    val clipboard = LocalClipboardManager.current
+
+    val folderMembership = remember(tdState.lists, tdState.folders) {
+        val map = mutableMapOf<Long, MutableList<String>>()
+        tdState.folders.forEach { folder ->
+            tdState.lists[folderKey(folder.id)].orEmpty().forEach { row ->
+                map.getOrPut(row.id) { mutableListOf() }.add(folder.title)
+            }
+        }
+        map
+    }
+
+    val liveChats = remember(tdState.lists[LIST_MAIN], tdState.files, folderMembership) {
+        tdState.lists[LIST_MAIN].orEmpty().map { row ->
+            row.toChatItem(
+                folderTitles = folderMembership[row.id].orEmpty(),
+                files = tdState.files
+            )
+        }
+    }
+
+    val liveFolders = remember(liveChats, tdState.folders, tdState.lists) {
+        buildList {
+            add("All" to liveChats.size)
+            add("Unread" to liveChats.count { it.unreadCount > 0 })
+            tdState.folders.forEach { folder ->
+                val count = tdState.lists[folderKey(folder.id)].orEmpty().size
+                add(folder.title to count)
+            }
+        }
+    }
+
+    val unreadCount = tdState.unread[LIST_MAIN]?.unmuted ?: liveChats.sumOf { it.unreadCount }
+    var liveContacts by remember { mutableStateOf<List<ContactItem>>(emptyList()) }
+    LaunchedEffect(authUi.step, tdState.users.size) {
+        liveContacts = TdBridge.loadContacts(backend.td, tdState.users, tdState.files)
+    }
+
+    val meUser = tdState.users[tdState.meId]
+    val meName = meUser?.name ?: "pixelGram User"
+    val meInitials = TdBridge.initialsFor(meName)
+    val meSubtitle = buildString {
+        if (!meUser?.username.isNullOrBlank()) append("@${meUser?.username}")
+        if (!meUser?.phone.isNullOrBlank()) {
+            if (isNotEmpty()) append(" · ")
+            append("+${meUser?.phone}")
+        }
+        if (isEmpty()) append("Connected via TDLib")
+    }
+    val mePhotoPath = meUser?.localPhoto ?: meUser?.photoFileId?.let { tdState.files[it] }
+
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.RootTabs) }
     val currentRoute = backStack.last()
     val previousRoute = if (backStack.size > 1) backStack[backStack.size - 2] else null
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
 
-    val messages = remember { mutableStateListOf(*SampleData.initialMessages.toTypedArray()) }
+    val messages = remember { mutableStateListOf<ChatMessage>() }
+    val activeChatId = (currentRoute as? AppRoute.ChatThread)?.chat?.chatIdLong ?: 0L
+
+    DisposableEffect(activeChatId) {
+        if (activeChatId != 0L) {
+            val row = tdState.lists[LIST_MAIN]?.firstOrNull { it.id == activeChatId }
+            TdBridge.openChat(backend.td, activeChatId, row?.lastMessageId ?: 0L)
+        }
+        onDispose {
+            if (activeChatId != 0L) TdBridge.closeChat(backend.td, activeChatId)
+        }
+    }
+
+    LaunchedEffect(activeChatId) {
+        messages.clear()
+        if (activeChatId != 0L) {
+            messages.addAll(TdBridge.loadChatHistory(backend.td, activeChatId))
+            backend.td.updates.collect { upd ->
+                when (upd) {
+                    is TdApi.UpdateNewMessage -> if (upd.message.chatId == activeChatId) {
+                        val mapped = upd.message.toChatMessage()
+                        if (messages.none { it.msgIdLong == mapped.msgIdLong }) {
+                            messages.add(mapped)
+                        }
+                    }
+                    is TdApi.UpdateMessageSendSucceeded -> if (upd.message.chatId == activeChatId) {
+                        val mapped = upd.message.toChatMessage()
+                        val idx = messages.indexOfFirst { it.msgIdLong == upd.oldMessageId }
+                        if (idx >= 0) messages[idx] = mapped else if (messages.none { it.msgIdLong == mapped.msgIdLong }) messages.add(mapped)
+                    }
+                    is TdApi.UpdateDeleteMessages -> if (upd.chatId == activeChatId && upd.isPermanent) {
+                        val deletedSet = upd.messageIds.toSet()
+                        messages.removeAll { it.msgIdLong in deletedSet }
+                    }
+                }
+            }
+        }
+    }
+
     var searchQuery by remember { mutableStateOf("") }
     var composerText by remember { mutableStateOf("") }
     var compactDockEnabled by remember { mutableStateOf(true) }
     var isDockCompact by remember { mutableStateOf(false) }
-    var messageFontSizeSp by remember { mutableFloatStateOf(13.5f) }
+    var messageFontSizeSp by remember { mutableFloatStateOf(14f) }
     var selectedLanguage by remember { mutableStateOf("System") }
 
     var predictiveProgress by remember { mutableFloatStateOf(0f) }
@@ -178,7 +289,8 @@ fun PixelGramApp(
             ) { page ->
                 if (page == 0) {
                     ChatsScreen(
-                        chats = SampleData.chats,
+                        chats = liveChats,
+                        folders = liveFolders,
                         compactDockEnabled = compactDockEnabled,
                         isDockCompact = isDockCompact,
                         onCompactChange = { isDockCompact = it },
@@ -188,19 +300,32 @@ fun PixelGramApp(
                                 caption = chat.name,
                                 anchorBounds = rect,
                                 entries = listOf(
-                                    ContextMenuEntry("Pin chat", Icons.Rounded.PushPin) { toast("Pinned ${chat.name}") },
+                                    ContextMenuEntry(if (chat.isPinned) "Unpin chat" else "Pin chat", Icons.Rounded.PushPin) {
+                                        TdBridge.togglePin(backend.td, chat.chatIdLong, !chat.isPinned)
+                                        toast(if (chat.isPinned) "Unpinned ${chat.name}" else "Pinned ${chat.name}")
+                                    },
                                     ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
-                                        ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
-                                        ContextMenuEntry("For 8 hours") { toast("Muted 8h") },
-                                        ContextMenuEntry("Forever") { toast("Muted forever") }
+                                        ContextMenuEntry("For 1 hour") {
+                                            TdBridge.muteChat(backend.td, chat.chatIdLong, 3600)
+                                            toast("Muted 1h")
+                                        },
+                                        ContextMenuEntry("For 8 hours") {
+                                            TdBridge.muteChat(backend.td, chat.chatIdLong, 28800)
+                                            toast("Muted 8h")
+                                        },
+                                        ContextMenuEntry("Forever") {
+                                            TdBridge.muteChat(backend.td, chat.chatIdLong, Int.MAX_VALUE)
+                                            toast("Muted forever")
+                                        }
                                     )),
-                                    ContextMenuEntry("Move to folder", Icons.Rounded.Folder, subItems = listOf(
-                                        ContextMenuEntry("Personal") { toast("Moved to Personal") },
-                                        ContextMenuEntry("Work") { toast("Moved to Work") },
-                                        ContextMenuEntry("Archive") { toast("Archived") }
-                                    )),
-                                    ContextMenuEntry("Hide chat", Icons.Rounded.Lock) { toast("Hidden") },
-                                    ContextMenuEntry("Delete chat", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Deleted") }
+                                    ContextMenuEntry("Archive chat", Icons.Rounded.Folder) {
+                                        TdBridge.archiveChat(backend.td, chat.chatIdLong)
+                                        toast("Archived ${chat.name}")
+                                    },
+                                    ContextMenuEntry("Delete history", Icons.Rounded.DeleteOutline, isDanger = true) {
+                                        TdBridge.deleteChatHistory(backend.td, chat.chatIdLong)
+                                        toast("Cleared ${chat.name}")
+                                    }
                                 )
                             )
                         },
@@ -209,19 +334,42 @@ fun PixelGramApp(
                     )
                 } else {
                     ContactsScreen(
-                        contacts = SampleData.contacts,
+                        contacts = liveContacts,
                         compactDockEnabled = compactDockEnabled,
                         onCompactChange = { isDockCompact = it },
                         onSelectContact = { c ->
-                            navigate(AppRoute.ChatThread(ChatItem(c.id, c.name, c.initials, c.avatarColor, c.avatarTextColor, "", "now", 0, c.isOnline)))
+                            scope.launch {
+                                val chatId = TdBridge.openPrivateChat(backend.td, c.userIdLong) ?: c.userIdLong
+                                navigate(
+                                    AppRoute.ChatThread(
+                                        ChatItem(
+                                            id = chatId.toString(),
+                                            name = c.name,
+                                            initials = c.initials,
+                                            avatarColor = c.avatarColor,
+                                            avatarTextColor = c.avatarTextColor,
+                                            preview = "",
+                                            time = "now",
+                                            unreadCount = 0,
+                                            isOnline = c.isOnline,
+                                            photoPath = c.photoPath,
+                                            chatIdLong = chatId
+                                        )
+                                    )
+                                )
+                            }
                         },
                         onLongPressContact = { c, rect ->
                             menuRequest = ContextMenuRequest(
                                 caption = c.name,
                                 anchorBounds = rect,
                                 entries = listOf(
-                                    ContextMenuEntry("Secret chat", Icons.Rounded.Lock) { toast("Secret chat") },
-                                    ContextMenuEntry("Delete contact", Icons.Rounded.DeleteOutline, isDanger = true) { toast("Removed") }
+                                    ContextMenuEntry("Open chat", Icons.Rounded.Lock) {
+                                        scope.launch {
+                                            val chatId = TdBridge.openPrivateChat(backend.td, c.userIdLong) ?: return@launch
+                                            navigate(AppRoute.ChatThread(ChatItem(chatId.toString(), c.name, c.initials, c.avatarColor, c.avatarTextColor, "", "now", 0, c.isOnline, photoPath = c.photoPath, chatIdLong = chatId)))
+                                        }
+                                    }
                                 )
                             )
                         },
@@ -230,8 +378,12 @@ fun PixelGramApp(
                                 caption = "Contacts",
                                 anchorBounds = rect,
                                 entries = listOf(
-                                    ContextMenuEntry("Sort by last seen") { toast("Sorted by last seen") },
-                                    ContextMenuEntry("Sync contacts") { toast("Synced") }
+                                    ContextMenuEntry("Refresh contacts") {
+                                        scope.launch {
+                                            liveContacts = TdBridge.loadContacts(backend.td, tdState.users, tdState.files)
+                                            toast("Contacts refreshed")
+                                        }
+                                    }
                                 )
                             )
                         },
@@ -242,7 +394,7 @@ fun PixelGramApp(
 
             AppRoute.Search -> SearchScreen(
                 query = searchQuery,
-                chats = SampleData.chats,
+                chats = liveChats,
                 onSelectChat = { navigate(AppRoute.ChatThread(it)) }
             )
 
@@ -251,7 +403,7 @@ fun PixelGramApp(
                 messages = messages,
                 messageFontSizeSp = messageFontSizeSp,
                 onOpenProfile = { navigate(AppRoute.ContactProfile(route.chat)) },
-                onCallClick = { toast("Calling ${route.chat.name}...") },
+                onCallClick = { toast("Voice calls coming soon") },
                 onMenuClick = { rect ->
                     menuRequest = ContextMenuRequest(
                         caption = route.chat.name,
@@ -259,25 +411,37 @@ fun PixelGramApp(
                         entries = listOf(
                             ContextMenuEntry("View profile") { navigate(AppRoute.ContactProfile(route.chat)) },
                             ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff, subItems = listOf(
-                                ContextMenuEntry("For 1 hour") { toast("Muted 1h") },
-                                ContextMenuEntry("Forever") { toast("Muted forever") }
+                                ContextMenuEntry("For 1 hour") {
+                                    TdBridge.muteChat(backend.td, route.chat.chatIdLong, 3600)
+                                    toast("Muted 1h")
+                                },
+                                ContextMenuEntry("Forever") {
+                                    TdBridge.muteChat(backend.td, route.chat.chatIdLong, Int.MAX_VALUE)
+                                    toast("Muted forever")
+                                }
                             )),
-                            ContextMenuEntry("Clear history", Icons.Rounded.DeleteOutline, isDanger = true) { toast("History cleared") }
+                            ContextMenuEntry("Clear history", Icons.Rounded.DeleteOutline, isDanger = true) {
+                                TdBridge.deleteChatHistory(backend.td, route.chat.chatIdLong)
+                                messages.clear()
+                                toast("History cleared")
+                            }
                         )
                     )
                 },
                 onLongPressMessage = { msg, rect ->
                     menuRequest = ContextMenuRequest(
-                        caption = "Today, ${msg.time}",
+                        caption = msg.time.ifBlank { "Message" },
                         anchorBounds = rect,
                         entries = listOf(
                             ContextMenuEntry("Reply", Icons.Rounded.Reply) { toast("Replying...") },
-                            ContextMenuEntry("Forward to", Icons.Rounded.Forward, subItems = listOf(
-                                ContextMenuEntry("Saved Messages") { toast("Forwarded to Saved Messages") },
-                                ContextMenuEntry("Rohan Verma") { toast("Forwarded to Rohan") }
-                            )),
-                            ContextMenuEntry("Copy text", Icons.Rounded.ContentCopy) { toast("Copied") },
+                            ContextMenuEntry("Copy text", Icons.Rounded.ContentCopy) {
+                                clipboard.setText(AnnotatedString(msg.text))
+                                toast("Copied")
+                            },
                             ContextMenuEntry("Delete", Icons.Rounded.DeleteOutline, isDanger = true) {
+                                if (msg.msgIdLong != 0L) {
+                                    TdBridge.deleteMessages(backend.td, route.chat.chatIdLong, longArrayOf(msg.msgIdLong))
+                                }
                                 messages.remove(msg)
                                 toast("Deleted")
                             }
@@ -294,6 +458,10 @@ fun PixelGramApp(
 
             AppRoute.SettingsHub -> SettingsHubScreen(
                 selectedLanguage = selectedLanguage,
+                meName = meName,
+                meSubtitle = meSubtitle,
+                meInitials = meInitials,
+                mePhotoPath = mePhotoPath,
                 onOpenSubPage = { navigate(AppRoute.SettingsSub(it)) },
                 onActionToast = { toast(it) }
             )
@@ -381,7 +549,7 @@ fun PixelGramApp(
             livePagerTabPos = if (currentRoute == AppRoute.RootTabs) liveTabPos else null,
             isRootTab = currentRoute == AppRoute.RootTabs,
             isScrolledCompact = isDockCompact,
-            unreadCount = 16,
+            unreadCount = unreadCount,
             searchQuery = searchQuery,
             onSearchQueryChange = { searchQuery = it },
             composerText = composerText,
@@ -391,15 +559,23 @@ fun PixelGramApp(
             onBack = { popBack() },
             onSendMessage = {
                 val txt = composerText.trim()
-                if (txt.isNotEmpty()) {
-                    messages.add(ChatMessage("m${System.currentTimeMillis()}", true, txt, "now"))
+                val chatId = (currentRoute as? AppRoute.ChatThread)?.chat?.chatIdLong ?: 0L
+                if (txt.isNotEmpty() && chatId != 0L) {
                     composerText = ""
-                } else toast("Hold to record voice message")
+                    scope.launch {
+                        val sent = TdBridge.sendTextMessage(backend.td, chatId, txt)
+                        if (sent != null && messages.none { it.msgIdLong == sent.msgIdLong }) {
+                            messages.add(sent)
+                        }
+                    }
+                } else {
+                    toast("Hold to record voice message")
+                }
             },
             onAttachClick = { showAttachSheet = true },
             onProfileCallClick = {
                 val prof = currentRoute as? AppRoute.ContactProfile
-                if (prof != null) toast("Calling ${prof.chat.name}...")
+                if (prof != null) toast("Voice calls coming soon")
             },
             onRightMenuClick = { rect ->
                 when (currentRoute) {
@@ -409,11 +585,10 @@ fun PixelGramApp(
                             anchorBounds = rect,
                             entries = listOf(
                                 ContextMenuEntry("Edit profile") { navigate(AppRoute.SettingsSub(SettingsSubRoute.ACCOUNT)) },
-                                ContextMenuEntry("Switch account", subItems = listOf(
-                                    ContextMenuEntry("@sumitdev (Active)") { toast("Already active") },
-                                    ContextMenuEntry("+ Add account") { toast("Add account") }
-                                )),
-                                ContextMenuEntry("Log out", isDanger = true) { toast("Log out") }
+                                ContextMenuEntry("Log out", isDanger = true) {
+                                    TdBridge.logout(backend.td)
+                                    toast("Logging out...")
+                                }
                             )
                         )
                     }
@@ -422,8 +597,14 @@ fun PixelGramApp(
                             caption = currentRoute.chat.name,
                             anchorBounds = rect,
                             entries = listOf(
-                                ContextMenuEntry("Share contact") { toast("Shared") },
-                                ContextMenuEntry("Block user", isDanger = true) { toast("Blocked") }
+                                ContextMenuEntry("Mute", Icons.Rounded.NotificationsOff) {
+                                    TdBridge.muteChat(backend.td, currentRoute.chat.chatIdLong, Int.MAX_VALUE)
+                                    toast("Muted")
+                                },
+                                ContextMenuEntry("Clear history", isDanger = true) {
+                                    TdBridge.deleteChatHistory(backend.td, currentRoute.chat.chatIdLong)
+                                    toast("Cleared")
+                                }
                             )
                         )
                     }
@@ -437,7 +618,6 @@ fun PixelGramApp(
             modifier = Modifier.align(Alignment.BottomCenter)
         )
 
-        // Anchored Layered Context Menu Overlay (with drag-to-select & dwell-to-expand)
         LayeredContextMenuOverlay(
             request = menuRequest,
             onDismiss = { menuRequest = null }
@@ -472,7 +652,6 @@ fun PixelGramApp(
             }
         }
 
-        // Compact Floating Pill Toast cleanly above the bottom dock (never overlaps top header!)
         SnackbarHost(
             hostState = snackbarHost,
             modifier = Modifier

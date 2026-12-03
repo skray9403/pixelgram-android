@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.ui.components.AmbientTopMeshGlow
+import com.pixelgram.app.ui.components.AvatarCircle
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.data.ChatItem
@@ -72,6 +73,7 @@ import com.pixelgram.app.ui.theme.MotionTokens
 @Composable
 fun ChatsScreen(
     chats: List<ChatItem>,
+    folders: List<Pair<String, Int>> = listOf("All" to chats.size, "Unread" to chats.count { it.unreadCount > 0 }),
     compactDockEnabled: Boolean,
     isDockCompact: Boolean,
     onCompactChange: (Boolean) -> Unit,
@@ -86,7 +88,6 @@ fun ChatsScreen(
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var selectedFolder by remember { mutableStateOf("All") }
-    val folders = listOf("All" to 16, "Unread" to 7, "Personal" to 8, "Work" to 8)
 
     val filteredChats by remember(chats, selectedFolder) {
         derivedStateOf {
@@ -182,12 +183,14 @@ fun ChatsScreen(
                     horizontalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Box(modifier = Modifier.size(48.dp)) {
-                        Box(
-                            modifier = Modifier.fillMaxSize().clip(CircleShape).background(chat.avatarColor),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(chat.initials, color = chat.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                        }
+                        AvatarCircle(
+                            photoPath = chat.photoPath,
+                            initials = chat.initials,
+                            bgColor = chat.avatarColor,
+                            textColor = chat.avatarTextColor,
+                            size = 48.dp,
+                            fontSize = 15.sp
+                        )
                         if (chat.isOnline) {
                             Box(
                                 modifier = Modifier

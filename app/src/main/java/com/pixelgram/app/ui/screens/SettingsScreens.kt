@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.ui.components.AmbientTopMeshGlow
+import com.pixelgram.app.ui.components.AvatarCircle
 import com.pixelgram.app.ui.components.BottomFeather
 import com.pixelgram.app.ui.components.TopFeather
 import com.pixelgram.app.ui.theme.LocalPixelColors
@@ -140,6 +141,10 @@ fun PixelSettingRow(
 @Composable
 fun SettingsHubScreen(
     selectedLanguage: String,
+    meName: String = "pixelGram User",
+    meSubtitle: String = "Connected via TDLib",
+    meInitials: String = "P",
+    mePhotoPath: String? = null,
     onOpenSubPage: (SettingsSubRoute) -> Unit,
     onActionToast: (String) -> Unit
 ) {
@@ -157,15 +162,17 @@ fun SettingsHubScreen(
                     modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Box(
-                        modifier = Modifier.size(76.dp).clip(CircleShape).background(Color(0xFF2F6F7E)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("S", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    AvatarCircle(
+                        photoPath = mePhotoPath,
+                        initials = meInitials,
+                        bgColor = Color(0xFF2F6F7E),
+                        textColor = Color.White,
+                        size = 76.dp,
+                        fontSize = 28.sp
+                    )
                     Spacer(Modifier.height(10.dp))
-                    Text("Sumit", fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text("@sumitdev · +•• ••••• •••••", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(meName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    Text(meSubtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
 
                 PixelSectionLabel("Quick Actions")

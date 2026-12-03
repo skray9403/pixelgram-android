@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "pixelGram"
-include(":app", ":baselineprofile")
+include(":app", ":baselineprofile", ":tdlib")

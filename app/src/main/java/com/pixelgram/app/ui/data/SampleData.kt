@@ -13,7 +13,10 @@ data class ChatItem(
     val unreadCount: Int = 0,
     val isOnline: Boolean = false,
     val isMuted: Boolean = false,
-    val folders: Set<String> = setOf("All")
+    val folders: Set<String> = setOf("All"),
+    val photoPath: String? = null,
+    val chatIdLong: Long = 0L,
+    val isPinned: Boolean = false
 )
 
 data class ContactItem(
@@ -23,7 +26,9 @@ data class ContactItem(
     val avatarColor: Color,
     val avatarTextColor: Color = Color.White,
     val status: String,
-    val isOnline: Boolean = false
+    val isOnline: Boolean = false,
+    val photoPath: String? = null,
+    val userIdLong: Long = 0L
 )
 
 enum class GroupPos { SINGLE, TOP, BOTTOM }
@@ -33,7 +38,8 @@ data class ChatMessage(
     val isOutgoing: Boolean,
     val text: String,
     val time: String,
-    val groupPosition: GroupPos = GroupPos.SINGLE
+    val groupPosition: GroupPos = GroupPos.SINGLE,
+    val msgIdLong: Long = 0L
 )
 
 object SampleData {

@@ -18,6 +18,7 @@ import com.pixelgram.app.ui.theme.PixelGramTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val backend = (application as PixelGramApplication).backend
         setContent {
             var isDark by rememberSaveable { mutableStateOf(false) }
             var accent by rememberSaveable { mutableStateOf(PixelAccent.ESPRESSO) }
@@ -40,6 +41,7 @@ class MainActivity : ComponentActivity() {
 
             PixelGramTheme(darkTheme = isDark, accent = accent) {
                 PixelGramApp(
+                    backend = backend,
                     isDark = isDark,
                     onToggleDark = { isDark = !isDark },
                     accent = accent,
