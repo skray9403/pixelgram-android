@@ -71,8 +71,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.ui.components.PixelAvatar
 import com.pixelgram.app.ui.components.bouncyPress
-import com.pixelgram.app.ui.data.ActiveSessionItem
-import com.pixelgram.app.ui.data.StorageStatsInfo
+import com.pixelgram.app.ui.data.SessionItem
+import com.pixelgram.app.ui.data.StorageStatsItem
 import com.pixelgram.app.ui.theme.PixelAccent
 import com.pixelgram.app.ui.theme.PixelRadii
 import kotlinx.coroutines.launch
@@ -327,9 +327,9 @@ fun SettingsSubScreen(
     selectedLanguage: String,
     onSelectLanguage: (String) -> Unit,
     folderNames: List<String>,
-    onLoadSessions: suspend () -> List<ActiveSessionItem>,
+    onLoadSessions: suspend () -> List<SessionItem>,
     onTerminateSession: suspend (Long) -> Boolean,
-    onLoadStorageStats: suspend () -> StorageStatsInfo?,
+    onLoadStorageStats: suspend () -> StorageStatsItem?,
     onOptimizeStorage: suspend () -> Boolean,
     onLogout: () -> Unit,
     onToast: (String) -> Unit,
@@ -338,10 +338,10 @@ fun SettingsSubScreen(
 ) {
     val scope = rememberCoroutineScope()
 
-    var sessions by remember { mutableStateOf<List<ActiveSessionItem>>(emptyList()) }
+    var sessions by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
     var loadingSessions by remember { mutableStateOf(false) }
 
-    var storageStats by remember { mutableStateOf<StorageStatsInfo?>(null) }
+    var storageStats by remember { mutableStateOf<StorageStatsItem?>(null) }
     var loadingStorage by remember { mutableStateOf(false) }
     var optimizingStorage by remember { mutableStateOf(false) }
 
@@ -693,13 +693,13 @@ fun SettingsSubScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     ExpressiveSettingRow(
                                         title = "Cached Media Files",
-                                        subtitle = stats?.let { "${formatBytes(it.filesSize)} across ${it.fileCount} files" } ?: "Tap refresh to inspect",
+                                        subtitle = stats?.let { "${formatBytes(it.filesSizeBytes)} across ${it.fileCount} files" } ?: "Tap refresh to inspect",
                                         icon = Icons.Rounded.Storage,
                                         shape = PixelRadii.groupedRowShape(0, 3)
                                     )
                                     ExpressiveSettingRow(
                                         title = "TDLib Database",
-                                        subtitle = stats?.let { formatBytes(it.databaseSize) } ?: "—",
+                                        subtitle = stats?.let { formatBytes(it.databaseSizeBytes) } ?: "—",
                                         icon = Icons.Rounded.Storage,
                                         shape = PixelRadii.groupedRowShape(1, 3)
                                     )
