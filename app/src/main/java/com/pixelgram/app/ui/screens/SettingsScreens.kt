@@ -178,13 +178,10 @@ fun SettingsHubScreen(
                             horizontalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             PixelAvatar(
-                                name = meName,
+                                key = meName,
                                 initials = meInitials,
                                 photoPath = mePhotoPath,
                                 size = 60.dp,
-                                fontSize = 22.sp,
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(

@@ -126,13 +126,10 @@ fun ContactsScreen(
                     .semantics { contentDescription = "Open settings" }
             ) {
                 PixelAvatar(
-                    name = meInitials,
+                    key = meInitials,
                     initials = meInitials,
                     photoPath = mePhotoPath,
                     size = 34.dp,
-                    fontSize = 13.sp,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
                 )
             }
         }
@@ -236,14 +233,11 @@ fun ContactsScreen(
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 PixelAvatar(
-                                    name = contact.name,
+                                    key = contact.name,
                                     initials = contact.initials,
                                     photoPath = contact.photoPath,
                                     size = 46.dp,
-                                    fontSize = 15.sp,
                                     isOnline = contact.isOnline,
-                                    containerColor = contact.avatarColor,
-                                    contentColor = contact.avatarTextColor
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
