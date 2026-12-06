@@ -1,353 +1,606 @@
 package com.pixelgram.app.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Archive
-import androidx.compose.material.icons.rounded.Bolt
-import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Language
-import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Security
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pixelgram.app.ui.components.AmbientTopMeshGlow
-import com.pixelgram.app.ui.components.AvatarCircle
-import com.pixelgram.app.ui.components.BottomFeather
-import com.pixelgram.app.ui.components.TopFeather
-import com.pixelgram.app.ui.theme.LocalPixelColors
+import com.pixelgram.app.ui.components.PixelAvatar
+import com.pixelgram.app.ui.components.bouncyPress
+import com.pixelgram.app.ui.data.SessionItem
+import com.pixelgram.app.ui.data.StorageStatsItem
 import com.pixelgram.app.ui.theme.PixelAccent
-import kotlin.math.roundToInt
+import com.pixelgram.app.ui.theme.PixelRadii
+import kotlinx.coroutines.launch
 
-enum class SettingsSubRoute(val title: String) {
-    ACCOUNT("Account"),
-    CHAT_SETTINGS("Chat settings"),
-    PRIVACY("Privacy and security"),
-    NOTIFICATIONS("Notifications"),
-    DATA_STORAGE("Data and storage"),
-    CHAT_FOLDERS("Chat folders"),
-    POWER_SAVING("Power saving"),
-    LANGUAGE("Language")
-}
-
-fun groupShape(index: Int, total: Int): Shape = when {
-    total <= 1 -> RoundedCornerShape(22.dp)
-    index == 0 -> RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomStart = 6.dp, bottomEnd = 6.dp)
-    index == total - 1 -> RoundedCornerShape(topStart = 6.dp, topEnd = 6.dp, bottomStart = 22.dp, bottomEnd = 22.dp)
-    else -> RoundedCornerShape(6.dp)
-}
-
-@Composable
-fun PixelSectionLabel(title: String) {
-    Text(
-        text = title,
-        fontSize = 12.5.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(start = 10.dp, bottom = 7.dp, top = 4.dp)
-    )
-}
-
-@Composable
-fun PixelSettingRow(
-    title: String,
-    subtitle: String? = null,
-    icon: ImageVector? = null,
-    shape: Shape = RoundedCornerShape(14.dp),
-    trailing: (@Composable () -> Unit)? = null,
-    onClick: () -> Unit = {}
-) {
-    val extra = LocalPixelColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 62.dp)
-            .clip(shape)
-            .background(extra.cardSurface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(
-            modifier = Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            icon?.let {
-                Box(
-                    modifier = Modifier.size(36.dp).clip(CircleShape).background(extra.elevatedSurface),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))
-                }
-            }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(title, fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurface)
-                if (!subtitle.isNullOrEmpty()) {
-                    Text(subtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 1.dp))
-                }
-            }
-        }
-        trailing?.invoke()
-    }
+enum class SettingsSubRoute(val title: String, val subtitle: String) {
+    FOLDERS("Chat Folders", "Synced TDLib folders & filter chips"),
+    PRIVACY("Privacy & Security", "MTProto 2.0, Secret Chats & passcode"),
+    NOTIFICATIONS("Notifications", "Per-chat alerts & mute rules"),
+    STORAGE("Data & Storage", "Local TDLib cache & media downloads"),
+    DEVICES("Devices", "Active Telegram sessions"),
+    ABOUT("About pixelGram", "Material 3 Expressive + TDLib")
 }
 
 @Composable
 fun SettingsHubScreen(
-    selectedLanguage: String,
-    meName: String = "pixelGram User",
-    meSubtitle: String = "Connected via TDLib",
-    meInitials: String = "P",
-    mePhotoPath: String? = null,
-    onOpenSubPage: (SettingsSubRoute) -> Unit,
-    onActionToast: (String) -> Unit
+    meName: String,
+    meInitials: String,
+    meSubtitle: String,
+    mePhotoPath: String?,
+    isDark: Boolean,
+    accent: PixelAccent,
+    reducedMotion: Boolean,
+    messageFontSizeSp: Float,
+    onToggleDark: () -> Unit,
+    onSelectAccent: (PixelAccent) -> Unit,
+    onToggleReducedMotion: () -> Unit,
+    onFontSizeChange: (Float) -> Unit,
+    onOpenSub: (SettingsSubRoute) -> Unit,
+    onLogout: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    var showLogoutDialog by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                Column(
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.bouncyPress(0.90f)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back to chats")
+            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(
+                topStart = PixelRadii.SheetTop,
+                topEnd = PixelRadii.SheetTop
+            ),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp)
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow
                 ) {
-                    AvatarCircle(
-                        photoPath = mePhotoPath,
-                        initials = meInitials,
-                        bgColor = Color(0xFF2F6F7E),
-                        textColor = Color.White,
-                        size = 76.dp,
-                        fontSize = 28.sp
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        PixelAvatar(
+                            key = "me_settings",
+                            initials = meInitials,
+                            photoPath = mePhotoPath,
+                            size = 56.dp,
+                            ringBorder = BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = meName,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = meSubtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "pixelGram · Material 3 Expressive",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "APPEARANCE & MOTION",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 10.dp, bottom = 5.dp)
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(meName, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    Text(meSubtitle, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+                    Surface(
+                        shape = PixelRadii.groupedRowShape(0, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                            Text("Color Palette", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                            Text(accent.label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.height(10.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                PixelAccent.entries.forEach { preset ->
+                                    val selected = preset == accent
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .bouncyPress(0.88f),
+                                        shape = CircleShape,
+                                        color = preset.swatch,
+                                        border = if (selected) {
+                                            BorderStroke(2.5.dp, MaterialTheme.colorScheme.onSurface)
+                                        } else {
+                                            null
+                                        },
+                                        onClick = { onSelectAccent(preset) }
+                                    ) {
+                                        if (selected) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = preset.label,
+                                                    tint = Color.White,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = PixelRadii.groupedRowShape(1, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Dark Theme", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                Text("Elevated tonal surface sheet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = isDark, onCheckedChange = { onToggleDark() })
+                        }
+                    }
+
+                    Surface(
+                        shape = PixelRadii.groupedRowShape(2, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Reduced Motion", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                Text("Switch to standard motion scheme", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = reducedMotion, onCheckedChange = { onToggleReducedMotion() })
+                        }
+                    }
+
+                    Surface(
+                        shape = PixelRadii.groupedRowShape(3, 4),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("Message text size", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "${messageFontSizeSp.toInt()}sp",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            Slider(
+                                value = messageFontSizeSp,
+                                onValueChange = onFontSizeChange,
+                                valueRange = 12f..18f,
+                                steps = 5
+                            )
+                        }
+                    }
                 }
 
-                PixelSectionLabel("Quick Actions")
-                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                    PixelSettingRow("Archived chats", "3 archived conversations", Icons.Rounded.Archive, groupShape(0, 3)) { onActionToast("Archived chats") }
-                    PixelSettingRow("Hidden chats", "Biometric lock enabled", Icons.Rounded.Lock, groupShape(1, 3)) { onOpenSubPage(SettingsSubRoute.PRIVACY) }
-                    PixelSettingRow("Mark all as read", "Clear 14 unread badges", Icons.Rounded.DoneAll, groupShape(2, 3)) { onActionToast("Marked all read") }
-                }
-
-                Spacer(Modifier.height(20.dp))
-                PixelSectionLabel("pixelGram Settings")
                 val items = listOf(
-                    Triple(SettingsSubRoute.ACCOUNT, "Number, username, bio", Icons.Rounded.Person),
-                    Triple(SettingsSubRoute.CHAT_SETTINGS, "Theme, accent, text size, dock", Icons.Rounded.Chat),
-                    Triple(SettingsSubRoute.PRIVACY, "Last seen, devices, passkeys", Icons.Rounded.Security),
-                    Triple(SettingsSubRoute.NOTIFICATIONS, "Sounds, calls, badges", Icons.Rounded.Notifications),
-                    Triple(SettingsSubRoute.DATA_STORAGE, "Media download settings", Icons.Rounded.Storage),
-                    Triple(SettingsSubRoute.CHAT_FOLDERS, "Sort chats into folders", Icons.Rounded.Folder),
-                    Triple(SettingsSubRoute.POWER_SAVING, "Battery threshold, animations", Icons.Rounded.Bolt),
-                    Triple(SettingsSubRoute.LANGUAGE, selectedLanguage, Icons.Rounded.Language)
+                    Triple(Icons.Rounded.Folder, SettingsSubRoute.FOLDERS, "Synced folders"),
+                    Triple(Icons.Rounded.Shield, SettingsSubRoute.PRIVACY, "MTProto 2.0 & Secret Chats"),
+                    Triple(Icons.Rounded.Notifications, SettingsSubRoute.NOTIFICATIONS, "Sounds & mute rules"),
+                    Triple(Icons.Rounded.Storage, SettingsSubRoute.STORAGE, "Live TDLib cache & cleanup"),
+                    Triple(Icons.Rounded.Devices, SettingsSubRoute.DEVICES, "Manage active Telegram sessions"),
+                    Triple(Icons.Rounded.Info, SettingsSubRoute.ABOUT, "Material 3 Expressive + TDLib")
                 )
-                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                    items.forEachIndexed { idx, (r, sub, ic) ->
-                        PixelSettingRow(r.title, sub, ic, groupShape(idx, items.size)) { onOpenSubPage(r) }
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "TELEGRAM",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 10.dp, bottom = 5.dp)
+                    )
+                    items.forEachIndexed { idx, (icon, route, desc) ->
+                        SettingsNavRow(
+                            icon = icon,
+                            title = route.title,
+                            subtitle = desc,
+                            shape = PixelRadii.groupedRowShape(idx, items.size),
+                            onClick = { onOpenSub(route) }
+                        )
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .bouncyPress(0.98f),
+                    shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    onClick = { showLogoutDialog = true }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                        Text(
+                            text = "Log out of Telegram",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer
+                        )
                     }
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
-        BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
+    }
+
+    if (showLogoutDialog) {
+        AlertDialog(
+            onDismissRequest = { showLogoutDialog = false },
+            title = { Text("Log out of pixelGram?") },
+            text = { Text("Your local TDLib session will be closed and you'll return to the sign-in screen.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showLogoutDialog = false
+                    onLogout()
+                }) {
+                    Text("Log out", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLogoutDialog = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun SettingsNavRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    shape: RoundedCornerShape,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .bouncyPress(0.98f),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        onClick = onClick
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Medium)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
 fun SettingsSubScreen(
-    route: SettingsSubRoute,
-    isDark: Boolean,
-    onToggleDark: () -> Unit,
-    accent: PixelAccent,
-    onSelectAccent: (PixelAccent) -> Unit,
-    compactDockEnabled: Boolean,
-    onToggleCompactDock: () -> Unit,
-    messageFontSizeSp: Float,
-    onMessageFontSizeChange: (Float) -> Unit,
-    selectedLanguage: String,
-    onSelectLanguage: (String) -> Unit,
-    onActionToast: (String) -> Unit
+    sub: SettingsSubRoute,
+    folderNames: List<String>,
+    onLoadSessions: suspend () -> List<SessionItem>,
+    onTerminateSession: suspend (Long) -> Boolean,
+    onLoadStorageStats: suspend () -> StorageStatsItem?,
+    onOptimizeStorage: suspend () -> Boolean,
+    onToast: (String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val extra = LocalPixelColors.current
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(false) }
+    var sessions by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
+    var storage by remember { mutableStateOf<StorageStatsItem?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusTop + 18.dp, bottom = navBottom + 96.dp, start = 14.dp, end = 14.dp)
+    LaunchedEffect(sub) {
+        when (sub) {
+            SettingsSubRoute.DEVICES -> {
+                loading = true
+                sessions = onLoadSessions()
+                loading = false
+            }
+            SettingsSubRoute.STORAGE -> {
+                loading = true
+                storage = onLoadStorageStats()
+                loading = false
+            }
+            else -> Unit
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            item {
-                when (route) {
-                    SettingsSubRoute.ACCOUNT -> {
-                        PixelSectionLabel("Profile Info")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("Sumit", "First name", shape = groupShape(0, 3))
-                            PixelSettingRow("@sumitdev", "Username", shape = groupShape(1, 3))
-                            PixelSettingRow("+91 98100 00000", "Phone number", shape = groupShape(2, 3))
-                        }
-                    }
-                    SettingsSubRoute.CHAT_SETTINGS -> {
-                        PixelSectionLabel("Appearance & Dock")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("Dark OLED Mode", "True OLED pixelGram surface", shape = groupShape(0, 2), trailing = { Switch(isDark, { onToggleDark() }) }, onClick = onToggleDark)
-                            PixelSettingRow("Safari-Style Scroll Compact Dock", "0.84× shrink preserving full tab text", shape = groupShape(1, 2), trailing = { Switch(compactDockEnabled, { onToggleCompactDock() }) }, onClick = onToggleCompactDock)
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        PixelSectionLabel("Dynamic Accent")
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(extra.cardSurface).padding(14.dp),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            PixelAccent.entries.forEach { opt ->
-                                Column(modifier = Modifier.clickable { onSelectAccent(opt) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(30.dp)
-                                            .clip(CircleShape)
-                                            .background(opt.swatch)
-                                            .then(if (opt == accent) Modifier.border(2.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
-                                    )
-                                    Text(opt.label.split(" ").last(), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.bouncyPress(0.90f)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+            }
+            Text(
+                text = sub.title,
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 19.sp),
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            shape = RoundedCornerShape(
+                topStart = PixelRadii.SheetTop,
+                topEnd = PixelRadii.SheetTop
+            ),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (sub) {
+                    SettingsSubRoute.DEVICES -> {
+                        if (loading) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else if (sessions.isEmpty()) {
+                            Text("No active sessions reported by TDLib.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                sessions.forEachIndexed { idx, s ->
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = PixelRadii.groupedRowShape(idx, sessions.size),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(16.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = s.deviceModel + if (s.isCurrent) " (This device)" else "",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                Text(
+                                                    text = "${s.appName} · ${s.platform}",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                                if (s.location.isNotBlank()) {
+                                                    Text(
+                                                        text = s.location,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                }
+                                            }
+                                            if (!s.isCurrent) {
+                                                TextButton(
+                                                    onClick = {
+                                                        scope.launch {
+                                                            if (onTerminateSession(s.id)) {
+                                                                sessions = sessions.filterNot { it.id == s.id }
+                                                                onToast("Terminated ${s.deviceModel}")
+                                                            }
+                                                        }
+                                                    }
+                                                ) {
+                                                    Text("Terminate", color = MaterialTheme.colorScheme.error)
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        PixelSectionLabel("Message Text Size · ${messageFontSizeSp.roundToInt()}sp")
-                        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(extra.cardSurface).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            Slider(value = messageFontSizeSp, onValueChange = onMessageFontSizeChange, valueRange = 12f..17f, steps = 4)
-                        }
                     }
-                    SettingsSubRoute.PRIVACY -> {
-                        var confirmSensitive by remember { mutableStateOf(true) }
-                        PixelSectionLabel("Security")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("Two-step verification", shape = groupShape(0, 4), trailing = { Text("Off", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) })
-                            PixelSettingRow("Passcode lock", shape = groupShape(1, 4), trailing = { Text("Off", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) })
-                            PixelSettingRow("Devices", shape = groupShape(2, 4), trailing = { Text("4", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) })
-                            PixelSettingRow("Confirm sensitive actions", "Ask before security changes", shape = groupShape(3, 4), trailing = { Switch(confirmSensitive, { confirmSensitive = it }) }, onClick = { confirmSensitive = !confirmSensitive })
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        PixelSectionLabel("Privacy")
-                        val pRows = listOf("Phone number" to "Nobody", "Last seen & online" to "Everybody", "Profile photos" to "Everybody", "Calls" to "Everybody")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            pRows.forEachIndexed { idx, (k, v) ->
-                                PixelSettingRow(k, shape = groupShape(idx, pRows.size), trailing = { Text(v, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) })
+
+                    SettingsSubRoute.STORAGE -> {
+                        if (loading) {
+                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            val stats = storage
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(18.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("TDLib Local Storage", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                    val filesMb = (stats?.filesSizeBytes ?: 0L) / (1024f * 1024f)
+                                    val dbMb = (stats?.databaseSizeBytes ?: 0L) / (1024f * 1024f)
+                                    Text("Cached media files: ${"%.1f".format(filesMb)} MB (${stats?.fileCount ?: 0} files)", style = MaterialTheme.typography.bodyMedium)
+                                    Text("TDLib database: ${"%.1f".format(dbMb)} MB", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Spacer(Modifier.height(6.dp))
+                                    FilledTonalButton(
+                                        onClick = {
+                                            scope.launch {
+                                                loading = true
+                                                onOptimizeStorage()
+                                                storage = onLoadStorageStats()
+                                                loading = false
+                                                onToast("TDLib cache optimized")
+                                            }
+                                        },
+                                        shape = CircleShape,
+                                        modifier = Modifier.bouncyPress(0.95f)
+                                    ) {
+                                        Text("Clear TDLib Cache")
+                                    }
+                                }
                             }
                         }
                     }
-                    SettingsSubRoute.NOTIFICATIONS -> {
-                        val map = remember { mutableStateMapOf("Private Chats" to true, "Groups" to true, "Channels" to true, "Show Badge Icon" to true, "Include Muted Chats" to false) }
-                        val keys = map.keys.toList()
-                        PixelSectionLabel("Notifications")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            keys.forEachIndexed { idx, k ->
-                                val v = map[k] ?: false
-                                PixelSettingRow(k, shape = groupShape(idx, keys.size), trailing = { Switch(v, { map[k] = it }) }, onClick = { map[k] = !v })
-                            }
-                        }
-                    }
-                    SettingsSubRoute.DATA_STORAGE -> {
-                        var wifi by remember { mutableStateOf(true) }
-                        var mobile by remember { mutableStateOf(true) }
-                        PixelSectionLabel("Storage & Auto-Download")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("Clear local cache", "142 MB cached", shape = groupShape(0, 3)) { onActionToast("Cache cleared") }
-                            PixelSettingRow("Mobile data", shape = groupShape(1, 3), trailing = { Switch(mobile, { mobile = it }) }, onClick = { mobile = !mobile })
-                            PixelSettingRow("Wi-Fi", shape = groupShape(2, 3), trailing = { Switch(wifi, { wifi = it }) }, onClick = { wifi = !wifi })
-                        }
-                    }
-                    SettingsSubRoute.CHAT_FOLDERS -> {
-                        var allOn by remember { mutableStateOf(true) }
-                        var mentionsOn by remember { mutableStateOf(false) }
-                        PixelSectionLabel("My folders")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("All", "All your chats", shape = groupShape(0, 3), trailing = { Switch(allOn, { allOn = it }) }, onClick = { allOn = !allOn })
-                            PixelSettingRow("Personal", "Cloud folder", shape = groupShape(1, 3))
-                            PixelSettingRow("Mentions", "Unread mentions", shape = groupShape(2, 3), trailing = { Switch(mentionsOn, { mentionsOn = it }) }, onClick = { mentionsOn = !mentionsOn })
-                        }
-                    }
-                    SettingsSubRoute.POWER_SAVING -> {
-                        var threshold by remember { mutableFloatStateOf(10f) }
-                        var stickers by remember { mutableStateOf(true) }
-                        var autoplay by remember { mutableStateOf(true) }
-                        PixelSectionLabel("Battery threshold · ${if (threshold.roundToInt() == 0) "Off" else "Below ${threshold.roundToInt()}%"}")
-                        Box(modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(extra.cardSurface).padding(horizontal = 14.dp, vertical = 6.dp)) {
-                            Slider(value = threshold, onValueChange = { threshold = it }, valueRange = 0f..50f, steps = 9)
-                        }
-                        Spacer(Modifier.height(14.dp))
-                        PixelSectionLabel("Options")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            PixelSettingRow("Animated Stickers", shape = groupShape(0, 2), trailing = { Switch(stickers, { stickers = it }) }, onClick = { stickers = !stickers })
-                            PixelSettingRow("Autoplay Videos", shape = groupShape(1, 2), trailing = { Switch(autoplay, { autoplay = it }) }, onClick = { autoplay = !autoplay })
-                        }
-                    }
-                    SettingsSubRoute.LANGUAGE -> {
-                        val langs = listOf("System", "English", "Русский", "हिन्दी")
-                        Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
-                            langs.forEachIndexed { idx, l ->
-                                PixelSettingRow(l, shape = groupShape(idx, langs.size), trailing = { RadioButton(selectedLanguage == l, { onSelectLanguage(l) }) }, onClick = { onSelectLanguage(l) })
+
+                    else -> {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(sub.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(sub.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                if (sub == SettingsSubRoute.FOLDERS && folderNames.isNotEmpty()) {
+                                    Spacer(Modifier.height(6.dp))
+                                    Text(
+                                        text = "Active chips: ${folderNames.joinToString(" · ")}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 20.dp)
-        BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
     }
 }

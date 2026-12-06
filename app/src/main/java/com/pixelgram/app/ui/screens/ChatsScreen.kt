@@ -1,15 +1,15 @@
 package com.pixelgram.app.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,319 +18,569 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.ChatBubbleOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.NotificationsOff
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pixelgram.app.ui.components.AmbientTopMeshGlow
-import com.pixelgram.app.ui.components.AvatarCircle
-import com.pixelgram.app.ui.components.BottomFeather
-import com.pixelgram.app.ui.components.TopFeather
+import com.pixelgram.app.td.ChatKind
+import com.pixelgram.app.ui.components.PixelAvatar
+import com.pixelgram.app.ui.components.bouncyPress
 import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.theme.LocalPixelColors
-import com.pixelgram.app.ui.theme.MotionTokens
+import com.pixelgram.app.ui.theme.PixelRadii
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ChatsScreen(
     chats: List<ChatItem>,
-    folders: List<Pair<String, Int>> = listOf("All" to chats.size, "Unread" to chats.count { it.unreadCount > 0 }),
-    compactDockEnabled: Boolean,
-    isDockCompact: Boolean,
-    onCompactChange: (Boolean) -> Unit,
-    onOpenChat: (ChatItem) -> Unit,
-    onLongPressChat: (ChatItem, Rect) -> Unit,
-    onOpenProfileSettings: () -> Unit,
-    onNewChatClick: () -> Unit
+    folders: List<Pair<String, Int>>,
+    archivedCount: Int,
+    meInitials: String,
+    mePhotoPath: String?,
+    onChatClick: (ChatItem) -> Unit,
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onArchivedClick: () -> Unit,
+    onDiagnosticsClick: () -> Unit,
+    onPinChats: (Set<Long>, Boolean) -> Unit,
+    onMuteChats: (Set<Long>, Boolean) -> Unit,
+    onArchiveChats: (Set<Long>) -> Unit,
+    onDeleteChats: (Set<Long>) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier
 ) {
+    var activeFolder by remember { mutableStateOf("All") }
+    var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    val inSelectionMode = selectedIds.isNotEmpty()
+    val haptic = LocalHapticFeedback.current
     val extra = LocalPixelColors.current
-    val listState = rememberLazyListState()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val scope = rememberCoroutineScope()
 
-    var selectedFolder by remember { mutableStateOf("All") }
-
-    val filteredChats by remember(chats, selectedFolder) {
+    val isScrolled by remember {
         derivedStateOf {
-            if (selectedFolder == "All") chats else chats.filter { selectedFolder in it.folders }
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90
         }
     }
 
-    val scrolledPast by remember(compactDockEnabled) {
-        derivedStateOf {
-            compactDockEnabled && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48)
+    val visibleChats = remember(chats, activeFolder) {
+        chats.filter { chat ->
+            activeFolder == "All" || activeFolder in chat.folders
         }
     }
-    LaunchedEffect(scrolledPast) { onCompactChange(scrolledPast) }
 
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(
-                top = statusTop + 72.dp,
-                bottom = navBottom + 104.dp,
-                start = 16.dp,
-                end = 16.dp
-            ),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            item(key = "folder_chips") {
-                LazyRow(
-                    modifier = Modifier.padding(bottom = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 1:1 WhatsFork surfaceContainer Top Chrome (smoothly morphs into Selection Bar)
+            AnimatedContent(
+                targetState = inSelectionMode,
+                transitionSpec = {
+                    fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) togetherWith
+                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                },
+                label = "chats_top_bar"
+            ) { selecting ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .heightIn(min = 60.dp)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(folders.size) { idx ->
-                        val (folder, count) = folders[idx]
-                        val selected = selectedFolder == folder
-                        val corner by animateDpAsState(
-                            targetValue = if (selected) 999.dp else 12.dp,
-                            animationSpec = MotionTokens.dockZeroSum(),
-                            label = "chipCorner"
-                        )
-                        Surface(
-                            onClick = { selectedFolder = folder },
-                            modifier = Modifier.height(34.dp),
-                            shape = RoundedCornerShape(corner),
-                            color = if (selected) extra.elevatedSurface else extra.cardSurface,
-                            border = BorderStroke(1.dp, if (selected) extra.pillOutline else MaterialTheme.colorScheme.outline)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = folder,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                                ) {
-                                    Text(count.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary)
-                                }
-                            }
+                    if (selecting) {
+                        val selectedChats = chats.filter { it.chatIdLong in selectedIds }
+                        val allPinned = selectedChats.isNotEmpty() && selectedChats.all { it.isPinned }
+                        val allMuted = selectedChats.isNotEmpty() && selectedChats.all { it.isMuted }
+
+                        IconButton(onClick = { selectedIds = emptySet() }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Clear selection")
                         }
+                        Text(
+                            text = "${selectedIds.size} selected",
+                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        IconButton(onClick = {
+                            onPinChats(selectedIds, !allPinned)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = if (allPinned) "Unpin" else "Pin",
+                                tint = if (allPinned) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            onMuteChats(selectedIds, !allMuted)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.NotificationsOff,
+                                contentDescription = if (allMuted) "Unmute" else "Mute",
+                                tint = if (allMuted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            onArchiveChats(selectedIds)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Archive,
+                                contentDescription = "Archive",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(onClick = {
+                            onDeleteChats(selectedIds)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Delete",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(CircleShape)
+                                .bouncyPress(0.98f)
+                                .clickable(onClick = onDiagnosticsClick)
+                                .padding(horizontal = 4.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "pixelGram",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(extra.statusConnected)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = onSearchClick,
+                            modifier = Modifier
+                                .bouncyPress(0.90f)
+                                .semantics { contentDescription = "Search chats" }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        Spacer(Modifier.width(2.dp))
+
+                        // Top-right Profile / Settings circular avatar with 2dp Material You ring
+                        PixelAvatar(
+                            key = "me_profile",
+                            initials = meInitials,
+                            photoPath = mePhotoPath,
+                            size = 36.dp,
+                            ringBorder = BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
+                            modifier = Modifier
+                                .bouncyPress(0.90f)
+                                .clip(CircleShape)
+                                .clickable(onClick = onSettingsClick)
+                                .semantics { contentDescription = "Settings and profile" }
+                        )
                     }
                 }
             }
 
-            itemsIndexed(filteredChats, key = { _, it -> it.id }) { index, chat ->
-                var rowRect by remember { mutableStateOf(Rect.Zero) }
-                val cardShape = groupShape(index, filteredChats.size)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem(
-                            fadeInSpec = MotionTokens.effects(),
-                            placementSpec = MotionTokens.spatial(),
-                            fadeOutSpec = MotionTokens.effects()
-                        )
-                        .onGloballyPositioned { rowRect = it.boundsInRoot() }
-                        .clip(cardShape)
-                        .background(extra.cardSurface)
-                        .combinedClickable(
-                            onClick = { onOpenChat(chat) },
-                            onLongClick = { onLongPressChat(chat, rowRect) }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+            // 1:1 WhatsFork 28dp rounded-top elevated conversation sheet (`surfaceContainerLowest`)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                shape = RoundedCornerShape(
+                    topStart = PixelRadii.SheetTop,
+                    topEnd = PixelRadii.SheetTop
+                ),
+                color = MaterialTheme.colorScheme.surfaceContainerLowest
+            ) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp)
                 ) {
-                    Box(modifier = Modifier.size(48.dp)) {
-                        AvatarCircle(
-                            photoPath = chat.photoPath,
-                            initials = chat.initials,
-                            bgColor = chat.avatarColor,
-                            textColor = chat.avatarTextColor,
-                            size = 48.dp,
-                            fontSize = 15.sp
-                        )
-                        if (chat.isOnline) {
-                            Box(
+                    if (archivedCount > 0) {
+                        item(key = "archived_row") {
+                            Row(
                                 modifier = Modifier
-                                    .size(12.dp)
-                                    .align(Alignment.BottomEnd)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                                    .border(2.dp, extra.cardSurface, CircleShape)
-                            )
+                                    .fillMaxWidth()
+                                    .heightIn(min = 52.dp)
+                                    .bouncyPress(0.98f)
+                                    .clickable(onClick = onArchivedClick)
+                                    .padding(horizontal = 20.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Archive,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.width(16.dp))
+                                Text(
+                                    text = "Archived",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = archivedCount.toString(),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
                         }
                     }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+
+                    // Telegram Folder Filter Chips
+                    item(key = "folder_chips") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Text(
-                                    text = chat.name,
-                                    fontSize = 15.sp,
-                                    fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                            items(folders, key = { it.first }) { (label, _) ->
+                                val selected = activeFolder == label
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        activeFolder = label
+                                    },
+                                    label = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) },
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    ),
+                                    modifier = Modifier.bouncyPress(0.94f)
                                 )
-                                if (chat.isMuted) {
-                                    Icon(Icons.Rounded.NotificationsOff, contentDescription = "Muted", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(13.dp))
-                                }
                             }
-                            Text(
-                                text = chat.time,
-                                fontSize = 11.5.sp,
-                                fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (chat.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = chat.preview,
-                                fontSize = 13.sp,
-                                color = if (chat.unreadCount > 0) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = if (chat.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            if (chat.unreadCount > 0) {
-                                Spacer(Modifier.width(10.dp))
-                                Box(
+                    }
+
+                    if (visibleChats.isEmpty()) {
+                        item(key = "empty_chats") {
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 24.dp),
+                                shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow
+                            ) {
+                                Column(
                                     modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(if (chat.isMuted) extra.elevatedSurface else MaterialTheme.colorScheme.primary)
-                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                        .fillMaxWidth()
+                                        .padding(24.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Surface(
+                                        modifier = Modifier.size(56.dp),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.primaryContainer
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.ChatBubbleOutline,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        chat.unreadCount.toString(),
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (chat.isMuted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimary
+                                        text = if (activeFolder == "All") "Syncing your Telegram chats…" else "No chats in $activeFolder",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        text = "Chats from TDLib will appear here automatically.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
+                    } else {
+                        items(visibleChats, key = { it.id }) { chat ->
+                            val isSelected = chat.chatIdLong in selectedIds
+                            ChatRowItem(
+                                chat = chat,
+                                isSelected = isSelected,
+                                onClick = {
+                                    if (inSelectionMode) {
+                                        selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
+                                    } else {
+                                        onChatClick(chat)
+                                    }
+                                },
+                                onLongClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
+                                },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
                     }
                 }
             }
         }
 
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 56.dp)
-        BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
-
-        // Floating Pill Top Chrome (properly inset below status bar, zero overlap!)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                modifier = Modifier.height(40.dp),
-                shape = CircleShape,
-                color = extra.dockSurface,
-                contentColor = extra.onDockSurface,
-                border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 4.dp
-            ) {
-                Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
-                    Text("pixelGram", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                }
-            }
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2F6F7E))
-                    .border(1.5.dp, extra.pillOutline, CircleShape)
-                    .clickable(onClick = onOpenProfileSettings),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("S", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            }
-        }
-
+        // Scroll-to-top expressive pill
         AnimatedVisibility(
-            visible = !isDockCompact,
-            enter = fadeIn(MotionTokens.dockZeroSum()) + scaleIn(MotionTokens.dockZeroSum(), initialScale = 0.88f),
-            exit = fadeOut(MotionTokens.micro()) + scaleOut(MotionTokens.micro(), targetScale = 0.88f),
+            visible = isScrolled,
+            enter = fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.8f),
+            exit = fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(end = 16.dp, bottom = 78.dp)
+                .padding(end = 20.dp, bottom = 96.dp)
         ) {
             Surface(
-                onClick = onNewChatClick,
-                modifier = Modifier.height(48.dp),
-                shape = RoundedCornerShape(16.dp),
-                color = extra.elevatedSurface,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-                border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 4.dp
+                modifier = Modifier
+                    .size(44.dp)
+                    .bouncyPress(0.90f),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                shadowElevation = 4.dp,
+                onClick = { scope.launch { listState.animateScrollToItem(0) } }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.ArrowUpward,
+                        contentDescription = "Scroll to top",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ChatRowItem(
+    chat: ChatItem,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val rowBg = if (isSelected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 2.dp)
+            .clip(RoundedCornerShape(PixelRadii.GroupedOuter))
+            .background(rowBg)
+            .bouncyPress(0.97f)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
+            .heightIn(min = 68.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PixelAvatar(
+            key = chat.id,
+            initials = chat.initials,
+            photoPath = chat.photoPath,
+            size = 48.dp,
+            kind = chat.kind,
+            isOnline = chat.isOnline
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 15.dp),
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Icon(Icons.Rounded.Edit, contentDescription = "New", modifier = Modifier.size(16.dp))
-                    Text("New", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    Text(
+                        text = chat.name,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                        fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (chat.isVerified) {
+                        Icon(
+                            imageVector = Icons.Rounded.Verified,
+                            contentDescription = "Verified",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    if (chat.kind == ChatKind.Bot) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh
+                        ) {
+                            Text(
+                                text = "BOT",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = chat.time,
+                    style = TextStyle(
+                        fontSize = 11.5.sp,
+                        fontWeight = if (chat.unreadCount > 0) FontWeight.SemiBold else FontWeight.Normal,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = if (chat.unreadCount > 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Spacer(Modifier.height(3.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = chat.preview.ifBlank { "No messages yet" },
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.5.sp),
+                    fontWeight = if (chat.unreadCount > 0) FontWeight.Medium else FontWeight.Normal,
+                    color = when {
+                        chat.isTyping -> MaterialTheme.colorScheme.primary
+                        chat.unreadCount > 0 -> MaterialTheme.colorScheme.onSurface
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (chat.isMuted) {
+                        Icon(
+                            imageVector = Icons.Rounded.NotificationsOff,
+                            contentDescription = "Muted",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    if (chat.isPinned) {
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = "Pinned",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+                    if (chat.unreadCount > 0) {
+                        Surface(
+                            shape = CircleShape,
+                            color = if (chat.isMuted) {
+                                MaterialTheme.colorScheme.surfaceContainerHighest
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            }
+                        ) {
+                            Text(
+                                text = if (chat.unreadCount > 99) "99+" else chat.unreadCount.toString(),
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFeatureSettings = "tnum"
+                                ),
+                                color = if (chat.isMuted) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onPrimary
+                                },
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
             }
         }

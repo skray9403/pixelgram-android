@@ -21,7 +21,8 @@ class MainActivity : ComponentActivity() {
         val backend = (application as PixelGramApplication).backend
         setContent {
             var isDark by rememberSaveable { mutableStateOf(false) }
-            var accent by rememberSaveable { mutableStateOf(PixelAccent.ESPRESSO) }
+            var accent by rememberSaveable { mutableStateOf(PixelAccent.SAGE) }
+            var reducedMotion by rememberSaveable { mutableStateOf(false) }
 
             DisposableEffect(isDark) {
                 enableEdgeToEdge(
@@ -39,13 +40,19 @@ class MainActivity : ComponentActivity() {
                 onDispose {}
             }
 
-            PixelGramTheme(darkTheme = isDark, accent = accent) {
+            PixelGramTheme(
+                darkTheme = isDark,
+                accent = accent,
+                reducedMotionOverride = reducedMotion
+            ) {
                 PixelGramApp(
                     backend = backend,
                     isDark = isDark,
                     onToggleDark = { isDark = !isDark },
                     accent = accent,
-                    onSelectAccent = { accent = it }
+                    onSelectAccent = { accent = it },
+                    reducedMotion = reducedMotion,
+                    onToggleReducedMotion = { reducedMotion = !reducedMotion }
                 )
             }
         }

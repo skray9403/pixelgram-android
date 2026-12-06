@@ -1,10 +1,8 @@
 package com.pixelgram.app.backend
 
 import androidx.compose.ui.graphics.Color
+import com.pixelgram.app.td.ChatKind
 import com.pixelgram.app.td.ChatRow
-import com.pixelgram.app.td.FolderInfo
-import com.pixelgram.app.td.LIST_ARCHIVE
-import com.pixelgram.app.td.LIST_MAIN
 import com.pixelgram.app.td.MessagePreview
 import com.pixelgram.app.td.PreviewKind
 import com.pixelgram.app.td.Seen
@@ -13,6 +11,8 @@ import com.pixelgram.app.td.UserInfo
 import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.data.ChatMessage
 import com.pixelgram.app.ui.data.ContactItem
+import com.pixelgram.app.ui.data.SessionItem
+import com.pixelgram.app.ui.data.StorageStatsItem
 import org.drinkless.tdlib.TdApi
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -22,14 +22,14 @@ import kotlin.math.abs
 
 object TdBridge {
     private val avatarPalette = listOf(
-        Color(0xFF6E3E1F) to Color(0xFFFDF1E7),
-        Color(0xFF5C2C40) to Color(0xFFFDF2F6),
-        Color(0xFF2F6F7E) to Color.White,
-        Color(0xFF3F6212) to Color.White,
-        Color(0xFF1D4ED8) to Color.White,
-        Color(0xFF7C2D58) to Color.White,
+        Color(0xFF3F5936) to Color.White,
+        Color(0xFF1A5C8A) to Color.White,
+        Color(0xFF5C2C40) to Color.White,
+        Color(0xFF6E3E1F) to Color.White,
+        Color(0xFF2B5E5E) to Color.White,
+        Color(0xFF4F378B) to Color.White,
         Color(0xFF0F766E) to Color.White,
-        Color(0xFF4338CA) to Color.White
+        Color(0xFF633B48) to Color.White
     )
 
     fun avatarColorsFor(id: Long): Pair<Color, Color> {
@@ -92,6 +92,12 @@ object TdBridge {
         val folderSet = buildSet {
             add("All")
             if (unread > 0) add("Unread")
+            when (kind) {
+                ChatKind.Private, ChatKind.Secret, ChatKind.Saved -> add("Personal")
+                ChatKind.Group -> add("Groups")
+                ChatKind.Channel -> add("Channels")
+                ChatKind.Bot -> add("Bots")
+            }
             addAll(folderTitles)
         }
         return ChatItem(
@@ -100,7 +106,7 @@ object TdBridge {
             initials = initialsFor(title),
             avatarColor = bg,
             avatarTextColor = fg,
-            preview = if (typing) "typing..." else previewText(preview),
+            preview = if (typing) "typing…" else previewText(preview),
             time = formatTime(date),
             unreadCount = unread,
             isOnline = online,
@@ -108,7 +114,11 @@ object TdBridge {
             folders = folderSet,
             photoPath = photoPath ?: files[photoFileId],
             chatIdLong = id,
-            isPinned = pinned
+            isPinned = pinned,
+            kind = kind,
+            isVerified = verified,
+            isTyping = typing,
+            userIdLong = userId
         )
     }
 
@@ -135,45 +145,136 @@ object TdBridge {
         )
     }
 
-    fun TdApi.Message.toChatMessage(): ChatMessage {
+    fun TdApi.Message.toChatMessage(files: Map<Int, String> = emptyMap()): ChatMessage {
+        var mediaKind: String? = null
+        var mediaFileId = 0
+        var mediaLocalPath: String? = null
+        var fileName: String? = null
+        var fileSizeBytes = 0L
+
         val body = when (val c = content) {
             is TdApi.MessageText -> c.text.text
-            is TdApi.MessagePhoto -> c.caption.text.ifBlank { "📷 Photo" }
-            is TdApi.MessageVideo -> c.caption.text.ifBlank { "🎥 Video" }
-            is TdApi.MessageVoiceNote -> "🎤 Voice message (${c.voiceNote.duration}s)"
-            is TdApi.MessageVideoNote -> "⭕ Video message (${c.videoNote.duration}s)"
-            is TdApi.MessageAudio -> "🎵 ${c.audio.title.ifBlank { c.audio.fileName }}"
-            is TdApi.MessageDocument -> c.caption.text.ifBlank { "📎 ${c.document.fileName}" }
+            is TdApi.MessagePhoto -> {
+                mediaKind = "photo"
+                val best = c.photo.sizes.lastOrNull()?.photo
+                mediaFileId = best?.id ?: 0
+                mediaLocalPath = best?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                c.caption.text.ifBlank { "Photo" }
+            }
+            is TdApi.MessageVideo -> {
+                mediaKind = "video"
+                mediaFileId = c.video.video?.id ?: 0
+                mediaLocalPath = c.video.video?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                c.caption.text.ifBlank { "Video" }
+            }
+            is TdApi.MessageVoiceNote -> {
+                mediaKind = "voice"
+                mediaFileId = c.voiceNote.voice?.id ?: 0
+                mediaLocalPath = c.voiceNote.voice?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                "Voice message (${c.voiceNote.duration}s)"
+            }
+            is TdApi.MessageVideoNote -> {
+                mediaKind = "video"
+                "Video message (${c.videoNote.duration}s)"
+            }
+            is TdApi.MessageAudio -> {
+                mediaKind = "audio"
+                c.audio.title.ifBlank { c.audio.fileName }
+            }
+            is TdApi.MessageDocument -> {
+                mediaKind = "document"
+                fileName = c.document.fileName
+                fileSizeBytes = c.document.document?.size ?: 0L
+                mediaFileId = c.document.document?.id ?: 0
+                mediaLocalPath = c.document.document?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                c.caption.text.ifBlank { c.document.fileName }
+            }
             is TdApi.MessageSticker -> "${c.sticker.emoji} Sticker"
             is TdApi.MessageAnimatedEmoji -> c.emoji
             is TdApi.MessageAnimation -> c.caption.text.ifBlank { "GIF" }
-            is TdApi.MessageLocation -> "📍 Location"
-            is TdApi.MessageContact -> "👤 ${c.contact.firstName} ${c.contact.lastName}".trim()
-            is TdApi.MessagePoll -> "📊 ${c.poll.question.text}"
-            is TdApi.MessageCall -> "📞 Call (${c.duration}s)"
+            is TdApi.MessageLocation -> "Location"
+            is TdApi.MessageContact -> "${c.contact.firstName} ${c.contact.lastName}".trim()
+            is TdApi.MessagePoll -> {
+                mediaKind = "poll"
+                c.poll.question.text
+            }
+            is TdApi.MessageCall -> "Call (${c.duration}s)"
             else -> c.javaClass.simpleName.removePrefix("Message")
         }
+
+        val replyId = (replyTo as? TdApi.MessageReplyToMessage)?.messageId ?: 0L
+        val views = interactionInfo?.viewCount ?: 0
+
         return ChatMessage(
             id = id.toString(),
             isOutgoing = isOutgoing,
             text = body,
             time = formatTime(date),
-            msgIdLong = id
+            msgIdLong = id,
+            replyToMsgId = replyId,
+            mediaKind = mediaKind,
+            mediaFileId = mediaFileId,
+            mediaLocalPath = mediaLocalPath,
+            fileName = fileName,
+            fileSizeBytes = fileSizeBytes,
+            viewsCount = views
         )
     }
 
-    suspend fun loadChatHistory(td: TdClient, chatId: Long, limit: Int = 50): List<ChatMessage> {
+    suspend fun loadChatHistory(
+        td: TdClient,
+        chatId: Long,
+        files: Map<Int, String> = emptyMap(),
+        limit: Int = 50
+    ): List<ChatMessage> {
         val result = runCatching {
             td.send(TdApi.GetChatHistory(chatId, 0L, 0, limit, false))
         }.getOrNull() ?: return emptyList()
         return result.messages.orEmpty()
             .sortedBy { it.date * 1_000_000L + (it.id and 0xFFFFF) }
-            .map { it.toChatMessage() }
+            .map { it.toChatMessage(files) }
     }
 
-    suspend fun sendTextMessage(td: TdClient, chatId: Long, text: String): ChatMessage? {
+    suspend fun sendTextMessage(
+        td: TdClient,
+        chatId: Long,
+        text: String,
+        replyToMsgId: Long = 0L
+    ): ChatMessage? {
         val content = TdApi.InputMessageText(
             TdApi.FormattedText(text, emptyArray()),
+            null,
+            false
+        )
+        val replyTo = if (replyToMsgId != 0L) {
+            TdApi.InputMessageReplyToMessage(replyToMsgId, null, 0, "")
+        } else {
+            null
+        }
+        val sent = runCatching {
+            td.send(TdApi.SendMessage(chatId, null, replyTo, null, null, content))
+        }.getOrNull() ?: return null
+        return sent.toChatMessage()
+    }
+
+    suspend fun sendPhotoMessage(
+        td: TdClient,
+        chatId: Long,
+        localPath: String,
+        caption: String = ""
+    ): ChatMessage? {
+        val photo = TdApi.InputPhoto(
+            TdApi.InputFileLocal(localPath),
+            null,
+            null,
+            IntArray(0),
+            0,
+            0
+        )
+        val content = TdApi.InputMessagePhoto(
+            photo,
+            TdApi.FormattedText(caption, emptyArray()),
+            false,
             null,
             false
         )
@@ -181,6 +282,86 @@ object TdBridge {
             td.send(TdApi.SendMessage(chatId, null, null, null, null, content))
         }.getOrNull() ?: return null
         return sent.toChatMessage()
+    }
+
+    suspend fun sendDocumentMessage(
+        td: TdClient,
+        chatId: Long,
+        localPath: String,
+        caption: String = ""
+    ): ChatMessage? {
+        val doc = TdApi.InputDocument(
+            TdApi.InputFileLocal(localPath),
+            null,
+            false
+        )
+        val content = TdApi.InputMessageDocument(
+            doc,
+            TdApi.FormattedText(caption, emptyArray())
+        )
+        val sent = runCatching {
+            td.send(TdApi.SendMessage(chatId, null, null, null, null, content))
+        }.getOrNull() ?: return null
+        return sent.toChatMessage()
+    }
+
+    suspend fun sendPollMessage(
+        td: TdClient,
+        chatId: Long,
+        question: String,
+        options: List<String>
+    ): ChatMessage? {
+        val tdOptions = options
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .map { TdApi.InputPollOption(TdApi.FormattedText(it, emptyArray()), null) }
+            .toTypedArray()
+        if (tdOptions.size < 2) return null
+
+        val content = TdApi.InputMessagePoll(
+            TdApi.FormattedText(question.trim(), emptyArray()),
+            tdOptions,
+            TdApi.FormattedText("", emptyArray()),
+            null,
+            true,
+            false,
+            true,
+            false,
+            emptyArray(),
+            false,
+            false,
+            TdApi.InputPollTypeRegular(false),
+            0,
+            0,
+            false
+        )
+        val sent = runCatching {
+            td.send(TdApi.SendMessage(chatId, null, null, null, null, content))
+        }.getOrNull() ?: return null
+        return sent.toChatMessage()
+    }
+
+    fun downloadFile(td: TdClient, fileId: Int, priority: Int = 16) {
+        if (fileId <= 0) return
+        td.fire(TdApi.DownloadFile(fileId, priority, 0L, 0L, false))
+    }
+
+    fun addReaction(td: TdClient, chatId: Long, msgId: Long, emoji: String) {
+        if (chatId == 0L || msgId == 0L) return
+        td.fire(
+            TdApi.AddMessageReaction(
+                chatId,
+                msgId,
+                TdApi.ReactionTypeEmoji(emoji),
+                false,
+                true
+            )
+        )
+    }
+
+    fun sendTyping(td: TdClient, chatId: Long) {
+        if (chatId == 0L) return
+        td.fire(TdApi.SendChatAction(chatId, null, "", TdApi.ChatActionTyping()))
     }
 
     suspend fun loadContacts(td: TdClient, users: Map<Long, UserInfo>, files: Map<Int, String>): List<ContactItem> {
@@ -214,6 +395,72 @@ object TdBridge {
     suspend fun searchChatsOnServer(td: TdClient, query: String): List<Long> =
         runCatching { td.send(TdApi.SearchChatsOnServer(query, null, 20)).chatIds.toList() }.getOrElse { emptyList() }
 
+    suspend fun searchGlobalChats(td: TdClient, query: String, files: Map<Int, String>): List<ChatItem> {
+        val q = query.trim()
+        if (q.length < 2) return emptyList()
+        val serverIds = runCatching { td.send(TdApi.SearchChatsOnServer(q, null, 15)).chatIds.toList() }.getOrElse { emptyList() }
+        val publicIds = runCatching { td.send(TdApi.SearchPublicChats(q, null)).chatIds.toList() }.getOrElse { emptyList() }
+        val combined = (serverIds + publicIds).distinct().take(20)
+        return combined.mapNotNull { cid ->
+            val chat = runCatching { td.send(TdApi.GetChat(cid)) }.getOrNull() ?: return@mapNotNull null
+            val (bg, fg) = avatarColorsFor(chat.id)
+            val kind = when (val t = chat.type) {
+                is TdApi.ChatTypePrivate -> ChatKind.Private
+                is TdApi.ChatTypeSecret -> ChatKind.Secret
+                is TdApi.ChatTypeBasicGroup -> ChatKind.Group
+                is TdApi.ChatTypeSupergroup -> if (t.isChannel) ChatKind.Channel else ChatKind.Group
+                else -> ChatKind.Private
+            }
+            val photoId = chat.photo?.small?.id ?: 0
+            val photoPath = chat.photo?.small?.local?.path?.takeIf { it.isNotBlank() } ?: files[photoId]
+            ChatItem(
+                id = chat.id.toString(),
+                name = chat.title.ifBlank { "Telegram Chat" },
+                initials = initialsFor(chat.title),
+                avatarColor = bg,
+                avatarTextColor = fg,
+                preview = if (kind == ChatKind.Channel) "Public channel" else "Global Telegram result",
+                time = "",
+                unreadCount = chat.unreadCount,
+                photoPath = photoPath,
+                chatIdLong = chat.id,
+                kind = kind
+            )
+        }
+    }
+
+    suspend fun loadActiveSessions(td: TdClient): List<SessionItem> {
+        val res = runCatching { td.send(TdApi.GetActiveSessions()) }.getOrNull() ?: return emptyList()
+        return res.sessions.orEmpty().map { s ->
+            SessionItem(
+                id = s.id,
+                deviceModel = s.deviceModel.ifBlank { "Unknown device" },
+                appName = "${s.applicationName} ${s.applicationVersion}".trim(),
+                platform = listOf(s.platform, s.systemVersion).filter { it.isNotBlank() }.joinToString(" "),
+                location = s.location.ifBlank { s.ipAddress },
+                isCurrent = s.isCurrent
+            )
+        }
+    }
+
+    suspend fun terminateSession(td: TdClient, sessionId: Long): Boolean =
+        runCatching { td.send(TdApi.TerminateSession(sessionId)); true }.getOrDefault(false)
+
+    suspend fun loadStorageStats(td: TdClient): StorageStatsItem? {
+        val res = runCatching { td.send(TdApi.GetStorageStatisticsFast()) }.getOrNull() ?: return null
+        return StorageStatsItem(
+            filesSizeBytes = res.filesSize,
+            databaseSizeBytes = res.databaseSize,
+            fileCount = res.fileCount
+        )
+    }
+
+    suspend fun optimizeStorage(td: TdClient): Boolean =
+        runCatching {
+            td.send(TdApi.OptimizeStorage(0L, 0, 0, 0, emptyArray(), LongArray(0), LongArray(0), false, 20))
+            true
+        }.getOrDefault(false)
+
     fun openChat(td: TdClient, chatId: Long, lastMessageId: Long) {
         td.fire(TdApi.OpenChat(chatId))
         if (lastMessageId != 0L) {
@@ -246,6 +493,10 @@ object TdBridge {
 
     fun archiveChat(td: TdClient, chatId: Long) {
         td.fire(TdApi.AddChatToList(chatId, TdApi.ChatListArchive()))
+    }
+
+    fun unarchiveChat(td: TdClient, chatId: Long) {
+        td.fire(TdApi.AddChatToList(chatId, TdApi.ChatListMain()))
     }
 
     fun deleteChatHistory(td: TdClient, chatId: Long) {
