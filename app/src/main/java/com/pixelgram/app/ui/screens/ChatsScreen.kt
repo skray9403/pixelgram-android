@@ -124,11 +124,12 @@ fun ChatsScreen(
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // 1:1 WhatsFork surfaceContainer Top Chrome (smoothly morphs into Selection Bar)
+            val topBarEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(
                 targetState = inSelectionMode,
                 transitionSpec = {
-                    fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) togetherWith
-                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                    fadeIn(topBarEffectsSpec) togetherWith
+                        fadeOut(topBarEffectsSpec)
                 },
                 label = "chats_top_bar"
             ) { selecting ->
@@ -586,3 +587,5 @@ private fun ChatRowItem(
         }
     }
 }
+
+internal fun groupShape(index: Int, count: Int) = PixelRadii.listItemShape(index, count)

@@ -542,14 +542,16 @@ fun ChatThreadScreen(
                                     }
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
+                                        val sendEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                                        val sendSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                                         AnimatedContent(
                                             targetState = hasText,
                                             transitionSpec = {
-                                                (fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                                    scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.7f))
+                                                (fadeIn(sendEffectsSpec) +
+                                                    scaleIn(sendSpatialSpec, initialScale = 0.7f))
                                                     .togetherWith(
-                                                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                                            scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.7f)
+                                                        fadeOut(sendEffectsSpec) +
+                                                            scaleOut(sendSpatialSpec, targetScale = 0.7f)
                                                     )
                                             },
                                             label = "composer_send_morph"

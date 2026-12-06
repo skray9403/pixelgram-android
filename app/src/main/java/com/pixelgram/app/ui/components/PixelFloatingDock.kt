@@ -158,14 +158,16 @@ fun PixelFloatingDock(
                 interactionSource = fabInteraction
             ) {
                 Box(contentAlignment = Alignment.Center) {
+                    val fabEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                    val fabSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                     AnimatedContent(
                         targetState = activeTab,
                         transitionSpec = {
-                            (fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                scaleIn(MaterialTheme.motionScheme.fastSpatialSpec(), initialScale = 0.72f))
+                            (fadeIn(fabEffectsSpec) +
+                                scaleIn(fabSpatialSpec, initialScale = 0.72f))
                                 .togetherWith(
-                                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
-                                        scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.72f)
+                                    fadeOut(fabEffectsSpec) +
+                                        scaleOut(fabSpatialSpec, targetScale = 0.72f)
                                 )
                         },
                         label = "fab_icon_morph"
