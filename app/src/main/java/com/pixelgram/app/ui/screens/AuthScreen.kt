@@ -156,7 +156,7 @@ fun AuthScreen(
                                     onClick = {
                                         val id = apiIdText.toIntOrNull()
                                         if (id != null && apiHashText.isNotBlank()) {
-                                            td.setKeys(id, apiHashText)
+                                            auth.submitKeys(id, apiHashText)
                                         }
                                     },
                                     enabled = !ui.busy && apiIdText.isNotBlank() && apiHashText.isNotBlank(),

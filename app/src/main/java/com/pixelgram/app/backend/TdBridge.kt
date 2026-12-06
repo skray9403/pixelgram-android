@@ -507,6 +507,70 @@ object TdBridge {
         td.fire(TdApi.DeleteMessages(chatId, msgIds, true))
     }
 
+
+    suspend fun syncInitialChats(td: TdClient): Int {
+        runCatching { td.fire(TdApi.SetOption("online", TdApi.OptionValueBoolean(true))) }
+        runCatching {
+            val me = td.send(TdApi.GetMe())
+            td.emit(TdApi.UpdateUser(me))
+            td.emit(TdApi.UpdateOption("my_id", TdApi.OptionValueInteger(me.id)))
+        }
+        repeat(4) {
+            val loaded = runCatching {
+                td.send(TdApi.LoadChats(TdApi.ChatListMain(), 100))
+                true
+            }.getOrElse { false }
+            if (!loaded) return@repeat
+        }
+        runCatching { td.send(TdApi.LoadChats(TdApi.ChatListArchive(), 50)) }
+
+        // Explicitly hydrate TdStore via GetChats + GetChat so missed startup updates never leave the list empty
+        var hydrated = 0
+        val mainIds = runCatching { td.send(TdApi.GetChats(TdApi.ChatListMain(), 100)).chatIds }.getOrNull() ?: LongArray(0)
+        for (chatId in mainIds) {
+            runCatching {
+                val chat = td.send(TdApi.GetChat(chatId))
+                td.emit(TdApi.UpdateNewChat(chat))
+                val privateUid = (chat.type as? TdApi.ChatTypePrivate)?.userId ?: 0L
+                if (privateUid != 0L) {
+                    runCatching { td.emit(TdApi.UpdateUser(td.send(TdApi.GetUser(privateUid)))) }
+                }
+                hydrated++
+            }
+        }
+        val archIds = runCatching { td.send(TdApi.GetChats(TdApi.ChatListArchive(), 50)).chatIds }.getOrNull() ?: LongArray(0)
+        for (chatId in archIds) {
+            runCatching {
+                val chat = td.send(TdApi.GetChat(chatId))
+                td.emit(TdApi.UpdateNewChat(chat))
+            }
+        }
+        return hydrated
+    }
+
+    suspend fun syncFolderChats(td: TdClient, folderIds: List<Int>) {
+        folderIds.forEach { id ->
+            runCatching { td.send(TdApi.LoadChats(TdApi.ChatListFolder(id), 50)) }
+        }
+    }
+
+    fun markAllRead(td: TdClient, unreadChats: List<Pair<Long, Long>>) {
+        unreadChats.forEach { (chatId, lastMsgId) ->
+            if (chatId != 0L && lastMsgId != 0L) {
+                td.fire(TdApi.ViewMessages(chatId, longArrayOf(lastMsgId), null, true))
+            }
+        }
+    }
+
+    fun connectionLabel(state: TdApi.ConnectionState): String? = when (state) {
+        is TdApi.ConnectionStateWaitingForNetwork -> "Waiting for network…"
+        is TdApi.ConnectionStateConnectingToProxy -> "Connecting to proxy…"
+        is TdApi.ConnectionStateConnecting -> "Connecting…"
+        is TdApi.ConnectionStateUpdating -> "Updating…"
+        is TdApi.ConnectionStateReady -> null
+        else -> null
+    }
+
     fun logout(td: TdClient) {
         td.fire(TdApi.LogOut())
     }

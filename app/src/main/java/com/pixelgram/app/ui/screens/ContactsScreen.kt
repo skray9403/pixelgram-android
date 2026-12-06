@@ -1,180 +1,273 @@
 package com.pixelgram.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PeopleOutline
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pixelgram.app.ui.components.AmbientTopMeshGlow
-import com.pixelgram.app.ui.components.BottomFeather
-import com.pixelgram.app.ui.components.TopFeather
+import com.pixelgram.app.ui.components.PixelAvatar
+import com.pixelgram.app.ui.components.bouncyPress
 import com.pixelgram.app.ui.data.ContactItem
 import com.pixelgram.app.ui.theme.LocalPixelColors
-import com.pixelgram.app.ui.theme.MotionTokens
+import com.pixelgram.app.ui.theme.PixelRadii
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun ContactsScreen(
     contacts: List<ContactItem>,
-    compactDockEnabled: Boolean,
-    onCompactChange: (Boolean) -> Unit,
+    meInitials: String,
+    mePhotoPath: String?,
     onSelectContact: (ContactItem) -> Unit,
-    onLongPressContact: (ContactItem, Rect) -> Unit,
-    onMenuClick: (Rect) -> Unit,
-    onOpenProfileSettings: () -> Unit
+    onSearchClick: () -> Unit,
+    onSettingsClick: () -> Unit,
+    onRefreshClick: () -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier
 ) {
     val extra = LocalPixelColors.current
-    val listState = rememberLazyListState()
-    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    var menuBtnRect by remember { mutableStateOf(Rect.Zero) }
 
-    val scrolledPast by remember(compactDockEnabled) {
-        derivedStateOf {
-            compactDockEnabled && (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 48)
-        }
-    }
-    LaunchedEffect(scrolledPast) { onCompactChange(scrolledPast) }
-
-    Box(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-        AmbientTopMeshGlow(modifier = Modifier.fillMaxSize())
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = statusTop + 72.dp, bottom = navBottom + 104.dp, start = 16.dp, end = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            itemsIndexed(contacts, key = { _, it -> it.id }) { index, contact ->
-                var rowRect by remember { mutableStateOf(Rect.Zero) }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .animateItem(
-                            fadeInSpec = MotionTokens.effects(),
-                            placementSpec = MotionTokens.spatial(),
-                            fadeOutSpec = MotionTokens.effects()
-                        )
-                        .onGloballyPositioned { rowRect = it.boundsInRoot() }
-                        .clip(groupShape(index, contacts.size))
-                        .background(extra.cardSurface)
-                        .combinedClickable(
-                            onClick = { onSelectContact(contact) },
-                            onLongClick = { onLongPressContact(contact, rowRect) }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(48.dp).clip(CircleShape).background(contact.avatarColor),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(contact.initials, color = contact.avatarTextColor, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(contact.name, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                        Text(
-                            contact.status,
-                            fontSize = 13.sp,
-                            color = if (contact.isOnline) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        }
-
-        TopFeather(modifier = Modifier.align(Alignment.TopCenter), extraHeight = 56.dp)
-        BottomFeather(modifier = Modifier.align(Alignment.BottomCenter))
-
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.surfaceContainer)
+    ) {
+        // M3E surfaceContainer Top Chrome matching ChatsScreen
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-                .align(Alignment.TopCenter),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .heightIn(min = 60.dp)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Surface(
-                modifier = Modifier.height(40.dp),
-                shape = CircleShape,
-                color = extra.dockSurface,
-                contentColor = extra.onDockSurface,
-                border = BorderStroke(1.dp, extra.pillOutline),
-                shadowElevation = 4.dp
+            Text(
+                text = "Contacts",
+                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 4.dp)
+            )
+
+            IconButton(
+                onClick = onRefreshClick,
+                modifier = Modifier
+                    .bouncyPress(0.90f)
+                    .semantics { contentDescription = "Sync contacts" }
             ) {
-                Box(modifier = Modifier.padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text("Contacts", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "Sync contacts",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    onClick = { onMenuClick(menuBtnRect) },
-                    modifier = Modifier.size(40.dp).onGloballyPositioned { menuBtnRect = it.boundsInRoot() },
-                    shape = CircleShape,
-                    color = extra.dockSurface,
-                    contentColor = extra.onDockSurface,
-                    border = BorderStroke(1.dp, extra.pillOutline),
-                    shadowElevation = 4.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.MoreVert, contentDescription = "More", modifier = Modifier.size(19.dp))
-                    }
-                }
+
+            IconButton(
+                onClick = onSearchClick,
+                modifier = Modifier
+                    .bouncyPress(0.90f)
+                    .semantics { contentDescription = "Search contacts" }
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Search,
+                    contentDescription = "Search",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(Modifier.width(4.dp))
+
+            Box(
+                modifier = Modifier
+                    .bouncyPress(0.90f)
+                    .clip(CircleShape)
+                    .clickable(onClick = onSettingsClick)
+                    .semantics { contentDescription = "Open settings" }
+            ) {
+                PixelAvatar(
+                    name = meInitials,
+                    initials = meInitials,
+                    photoPath = mePhotoPath,
+                    size = 34.dp,
+                    fontSize = 13.sp,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+
+        // Main Rounded Sheet Surface (28dp top corners)
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(topStart = PixelRadii.SheetTop, topEnd = PixelRadii.SheetTop),
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            if (contacts.isEmpty()) {
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF2F6F7E))
-                        .border(1.5.dp, extra.pillOutline, CircleShape)
-                        .clickable(onClick = onOpenProfileSettings),
+                        .fillMaxSize()
+                        .navigationBarsPadding()
+                        .padding(bottom = 110.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("S", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 32.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(64.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PeopleOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.size(30.dp)
+                            )
+                        }
+                        Text(
+                            text = "No contacts loaded yet",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Sync with Telegram to fetch your contacts and start a new conversation.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        FilledTonalButton(
+                            onClick = onRefreshClick,
+                            modifier = Modifier.bouncyPress(0.95f)
+                        ) {
+                            Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sync contacts")
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(
+                        top = 14.dp,
+                        bottom = 120.dp,
+                        start = 14.dp,
+                        end = 14.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    item(key = "contacts_count_header") {
+                        Text(
+                            text = "${contacts.size} Telegram contacts",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(start = 8.dp, bottom = 8.dp)
+                        )
+                    }
+                    itemsIndexed(contacts, key = { _, ct -> ct.id }) { idx, contact ->
+                        val shape = PixelRadii.groupedRowShape(idx, contacts.size)
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem(
+                                    fadeInSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+                                    placementSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                                    fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec()
+                                )
+                                .bouncyPress(0.985f)
+                                .clip(shape)
+                                .clickable { onSelectContact(contact) },
+                            shape = shape,
+                            color = MaterialTheme.colorScheme.surfaceContainerLow
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                PixelAvatar(
+                                    name = contact.name,
+                                    initials = contact.initials,
+                                    photoPath = contact.photoPath,
+                                    size = 46.dp,
+                                    fontSize = 15.sp,
+                                    isOnline = contact.isOnline,
+                                    containerColor = contact.avatarColor,
+                                    contentColor = contact.avatarTextColor
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = contact.name,
+                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.5.sp),
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = contact.status,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (contact.isOnline) extra.statusConnected else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

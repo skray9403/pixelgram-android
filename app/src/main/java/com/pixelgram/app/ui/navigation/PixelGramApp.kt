@@ -51,6 +51,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -90,7 +91,7 @@ import com.pixelgram.app.ui.screens.SearchScreen
 import com.pixelgram.app.ui.screens.SettingsHubScreen
 import com.pixelgram.app.ui.screens.SettingsSubRoute
 import com.pixelgram.app.ui.screens.SettingsSubScreen
-import com.pixelgram.app.ui.screens.UpdatesScreen
+import com.pixelgram.app.ui.screens.ContactsScreen
 import com.pixelgram.app.ui.theme.LocalPixelColors
 import com.pixelgram.app.ui.theme.PixelAccent
 import com.pixelgram.app.ui.theme.PixelRadii
@@ -151,6 +152,22 @@ fun PixelGramApp(
 
     val context = LocalContext.current
     val tdState by backend.store.snapshot.collectAsState()
+    val connectionState by backend.store.connection.collectAsState()
+    val connectionStatus = TdBridge.connectionLabel(connectionState)
+
+    // CRITICAL: Trigger TDLib LoadChats + GetMe + online option as soon as auth is Ready
+    LaunchedEffect(authUi.step) {
+        if (authUi.step == AuthStep.Ready) {
+            TdBridge.syncInitialChats(backend.td)
+        }
+    }
+
+    // Sync each Telegram cloud chat folder as soon as TDLib delivers folder metadata
+    LaunchedEffect(tdState.folders) {
+        if (tdState.folders.isNotEmpty()) {
+            TdBridge.syncFolderChats(backend.td, tdState.folders.map { it.id })
+        }
+    }
     val extra = LocalPixelColors.current
     val scope = rememberCoroutineScope()
     val snackbarHost = remember { SnackbarHostState() }
@@ -240,6 +257,9 @@ fun PixelGramApp(
     var searchQuery by remember { mutableStateOf("") }
     var composerText by remember { mutableStateOf("") }
     var messageFontSizeSp by remember { mutableFloatStateOf(15f) }
+    var compactDockEnabled by remember { mutableStateOf(true) }
+    var selectedLanguage by remember { mutableStateOf("System") }
+    val contactsListState = rememberLazyListState()
     var showAttachSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
@@ -379,6 +399,13 @@ fun PixelGramApp(
                                 archivedCount = archivedChats.size,
                                 meInitials = meInitials,
                                 mePhotoPath = mePhotoPath,
+                                connectionStatus = connectionStatus,
+                                onSyncClick = {
+                                    scope.launch {
+                                        TdBridge.syncInitialChats(backend.td)
+                                        toast("Syncing Telegram chats…")
+                                    }
+                                },
                                 onChatClick = { navigate(AppRoute.ChatThread(it)) },
                                 onSearchClick = { navigate(AppRoute.Search) },
                                 onSettingsClick = { navigate(AppRoute.SettingsHub) },
@@ -403,11 +430,11 @@ fun PixelGramApp(
                                 listState = chatsListState
                             )
 
-                            else -> UpdatesScreen(
-                                channels = liveChannels,
+                            else -> ContactsScreen(
                                 contacts = liveContacts,
-                                onChannelClick = { navigate(AppRoute.ChatThread(it)) },
-                                onContactClick = { ct ->
+                                meInitials = meInitials,
+                                mePhotoPath = mePhotoPath,
+                                onSelectContact = { ct ->
                                     scope.launch {
                                         val existing = liveChats.firstOrNull { it.userIdLong == ct.userIdLong && it.userIdLong != 0L }
                                         if (existing != null) {
@@ -435,18 +462,34 @@ fun PixelGramApp(
                                         }
                                     }
                                 },
+                                onSearchClick = { navigate(AppRoute.Search) },
+                                onSettingsClick = { navigate(AppRoute.SettingsHub) },
                                 onRefreshClick = {
                                     scope.launch {
+                                        TdBridge.syncInitialChats(backend.td)
                                         liveContacts = TdBridge.loadContacts(backend.td, tdState.users, tdState.files)
-                                        toast("Contacts & channels refreshed")
+                                        toast("Contacts synced")
                                     }
+                                },
+                                listState = contactsListState
+                            )
+                        }
+                    }
+
+                    val isDockCompact by remember(compactDockEnabled, pagerState.currentPage) {
+                        derivedStateOf {
+                            compactDockEnabled && (
+                                if (pagerState.currentPage == 0) {
+                                    chatsListState.firstVisibleItemIndex > 0 || chatsListState.firstVisibleItemScrollOffset > 80
+                                } else {
+                                    contactsListState.firstVisibleItemIndex > 0 || contactsListState.firstVisibleItemScrollOffset > 80
                                 }
                             )
                         }
                     }
 
                     PixelFloatingDock(
-                        activeTab = if (pagerState.currentPage == 0) HomeTab.CHATS else HomeTab.UPDATES,
+                        activeTab = if (pagerState.currentPage == 0) HomeTab.CHATS else HomeTab.CONTACTS,
                         onSelectTab = { tab ->
                             val targetPage = if (tab == HomeTab.CHATS) 0 else 1
                             scope.launch { pagerState.animateScrollToPage(targetPage) }
@@ -458,6 +501,7 @@ fun PixelGramApp(
                                 navigate(AppRoute.Search)
                             }
                         },
+                        isCompact = isDockCompact,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
@@ -566,14 +610,21 @@ fun PixelGramApp(
                 meInitials = meInitials,
                 meSubtitle = meSubtitle,
                 mePhotoPath = mePhotoPath,
-                isDark = isDark,
-                accent = accent,
-                reducedMotion = reducedMotion,
-                messageFontSizeSp = messageFontSizeSp,
-                onToggleDark = onToggleDark,
-                onSelectAccent = onSelectAccent,
-                onToggleReducedMotion = onToggleReducedMotion,
-                onFontSizeChange = { messageFontSizeSp = it },
+                archivedCount = archivedChats.size,
+                unreadCount = tdState.unread[LIST_MAIN]?.unmuted ?: liveChats.sumOf { it.unreadCount },
+                selectedLanguage = selectedLanguage,
+                onOpenArchived = { navigate(AppRoute.Archived) },
+                onMarkAllRead = {
+                    val unreadPairs = tdState.lists[LIST_MAIN].orEmpty()
+                        .filter { it.unread > 0 && it.lastMessageId != 0L }
+                        .map { it.id to it.lastMessageId }
+                    if (unreadPairs.isEmpty()) {
+                        toast("All chats are already read")
+                    } else {
+                        TdBridge.markAllRead(backend.td, unreadPairs)
+                        toast("Marked ${unreadPairs.size} chat(s) as read")
+                    }
+                },
                 onOpenSub = { navigate(AppRoute.SettingsSub(it)) },
                 onLogout = { TdBridge.logout(backend.td) },
                 onBack = { popBack() }
@@ -581,11 +632,30 @@ fun PixelGramApp(
 
             is AppRoute.SettingsSub -> SettingsSubScreen(
                 sub = route.sub,
+                meName = meName,
+                meUsername = meUser?.username.orEmpty(),
+                mePhone = meUser?.phone.orEmpty(),
+                isDark = isDark,
+                onToggleDark = onToggleDark,
+                accent = accent,
+                onSelectAccent = onSelectAccent,
+                compactDockEnabled = compactDockEnabled,
+                onToggleCompactDock = { compactDockEnabled = !compactDockEnabled },
+                reducedMotion = reducedMotion,
+                onToggleReducedMotion = onToggleReducedMotion,
+                messageFontSizeSp = messageFontSizeSp,
+                onMessageFontSizeChange = { messageFontSizeSp = it },
+                selectedLanguage = selectedLanguage,
+                onSelectLanguage = {
+                    selectedLanguage = it
+                    toast("Language set to $it")
+                },
                 folderNames = liveFolders.map { it.first },
                 onLoadSessions = { TdBridge.loadActiveSessions(backend.td) },
                 onTerminateSession = { sid -> TdBridge.terminateSession(backend.td, sid) },
                 onLoadStorageStats = { TdBridge.loadStorageStats(backend.td) },
                 onOptimizeStorage = { TdBridge.optimizeStorage(backend.td) },
+                onLogout = { TdBridge.logout(backend.td) },
                 onToast = { toast(it) },
                 onBack = { popBack() }
             )

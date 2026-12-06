@@ -44,7 +44,9 @@ import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -86,6 +88,8 @@ fun ChatsScreen(
     archivedCount: Int,
     meInitials: String,
     mePhotoPath: String?,
+    connectionStatus: String? = null,
+    onSyncClick: () -> Unit = {},
     onChatClick: (ChatItem) -> Unit,
     onSearchClick: () -> Unit,
     onSettingsClick: () -> Unit,
@@ -206,17 +210,19 @@ fun ChatsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "pixelGram",
-                                style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp),
+                                text = connectionStatus ?: "pixelGram",
+                                style = MaterialTheme.typography.titleLarge.copy(fontSize = if (connectionStatus != null) 18.sp else 22.sp),
                                 fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.onSurface
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .size(8.dp)
                                     .clip(CircleShape)
-                                    .background(extra.statusConnected)
+                                    .background(if (connectionStatus == null) extra.statusConnected else MaterialTheme.colorScheme.tertiary)
                             )
                         }
 
@@ -362,10 +368,19 @@ fun ChatsScreen(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "Chats from TDLib will appear here automatically.",
+                                        text = connectionStatus ?: "Chats from TDLib will appear here automatically.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (activeFolder == "All") {
+                                        Spacer(Modifier.height(4.dp))
+                                        FilledTonalButton(
+                                            onClick = onSyncClick,
+                                            modifier = Modifier.bouncyPress(0.95f)
+                                        ) {
+                                            Text("Sync chats now")
+                                        }
+                                    }
                                 }
                             }
                         }

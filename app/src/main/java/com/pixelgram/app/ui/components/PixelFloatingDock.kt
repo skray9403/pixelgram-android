@@ -31,11 +31,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
-import androidx.compose.material.icons.outlined.DonutLarge
+import androidx.compose.material.icons.outlined.PeopleOutline
 import androidx.compose.material.icons.rounded.ChatBubble
-import androidx.compose.material.icons.rounded.DonutLarge
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.PersonAdd
+import androidx.compose.material.icons.rounded.People
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,12 +59,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-enum class HomeTab { CHATS, UPDATES }
+enum class HomeTab { CHATS, CONTACTS }
 
 /**
- * 1:1 WhatsFork Material 3 Expressive 2-tab floating capsule dock (`Chats` | `Updates`)
+ * Material 3 Expressive 2-tab floating capsule dock (`Chats` | `Contacts`)
  * paired with a detached 60dp circular action FAB on the right.
- * Settings lives in the top-right profile avatar ring.
+ * Supports optional Safari-style scroll compact scale (0.86x) from pixelGram Chat Settings.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -72,6 +72,7 @@ fun PixelFloatingDock(
     activeTab: HomeTab,
     onSelectTab: (HomeTab) -> Unit,
     onActionClick: () -> Unit,
+    isCompact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
@@ -82,6 +83,11 @@ fun PixelFloatingDock(
     }
     val haptic = LocalHapticFeedback.current
     val spatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val dockScale by animateFloatAsState(
+        targetValue = if (isCompact) 0.86f else 1f,
+        animationSpec = spatialSpec,
+        label = "dock_compact_scale"
+    )
 
     Box(
         modifier = modifier
@@ -91,6 +97,10 @@ fun PixelFloatingDock(
         contentAlignment = Alignment.Center
     ) {
         Row(
+            modifier = Modifier.graphicsLayer {
+                scaleX = dockScale
+                scaleY = dockScale
+            },
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -113,24 +123,28 @@ fun PixelFloatingDock(
                         unselectedIcon = Icons.Outlined.ChatBubbleOutline,
                         selected = activeTab == HomeTab.CHATS,
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectTab(HomeTab.CHATS)
+                            if (activeTab != HomeTab.CHATS) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectTab(HomeTab.CHATS)
+                            }
                         }
                     )
                     FloatingDockTab(
-                        label = "Updates",
-                        selectedIcon = Icons.Rounded.DonutLarge,
-                        unselectedIcon = Icons.Outlined.DonutLarge,
-                        selected = activeTab == HomeTab.UPDATES,
+                        label = "Contacts",
+                        selectedIcon = Icons.Rounded.People,
+                        unselectedIcon = Icons.Outlined.PeopleOutline,
+                        selected = activeTab == HomeTab.CONTACTS,
                         onClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onSelectTab(HomeTab.UPDATES)
+                            if (activeTab != HomeTab.CONTACTS) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelectTab(HomeTab.CONTACTS)
+                            }
                         }
                     )
                 }
             }
 
-            // Detached 60dp circular action FAB with expressive icon morph
+            // Detached 60dp circular expressive action FAB
             val fabInteraction = remember { MutableInteractionSource() }
             val fabPressed by fabInteraction.collectIsPressedAsState()
             val fabScale by animateFloatAsState(
@@ -138,6 +152,7 @@ fun PixelFloatingDock(
                 animationSpec = spatialSpec,
                 label = "dock_fab_scale"
             )
+
             Surface(
                 modifier = Modifier
                     .size(60.dp)
@@ -146,7 +161,7 @@ fun PixelFloatingDock(
                         scaleY = fabScale
                     }
                     .semantics {
-                        contentDescription = if (activeTab == HomeTab.UPDATES) "Browse contacts" else "Start chat"
+                        contentDescription = if (activeTab == HomeTab.CHATS) "New chat" else "Search Telegram"
                     },
                 shape = CircleShape,
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -173,7 +188,7 @@ fun PixelFloatingDock(
                         label = "fab_icon_morph"
                     ) { tab ->
                         Icon(
-                            imageVector = if (tab == HomeTab.UPDATES) Icons.Rounded.PersonAdd else Icons.Rounded.Edit,
+                            imageVector = if (tab == HomeTab.CONTACTS) Icons.Rounded.Search else Icons.Rounded.Edit,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.size(22.dp)
@@ -194,18 +209,22 @@ private fun FloatingDockTab(
     selected: Boolean,
     onClick: () -> Unit
 ) {
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
 
-    val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.88f else 1f,
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.92f else 1f,
         animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
-        label = "dock_item_scale_$label"
+        label = "dock_tab_press"
     )
     val pillColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.secondaryContainer
+        } else {
+            Color.Transparent
+        },
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "dock_pill_color_$label"
+        label = "dock_tab_pill"
     )
     val contentColor by animateColorAsState(
         targetValue = if (selected) {
@@ -214,37 +233,40 @@ private fun FloatingDockTab(
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
-        label = "dock_content_color_$label"
+        label = "dock_tab_content"
     )
-    val hPad by animateDpAsState(
-        targetValue = if (selected) 18.dp else 14.dp,
+    val horizontalPad by animateDpAsState(
+        targetValue = if (selected) 20.dp else 16.dp,
         animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
-        label = "dock_hpad_$label"
+        label = "dock_tab_pad"
     )
 
     Box(
         modifier = Modifier
             .height(48.dp)
             .graphicsLayer {
-                scaleX = scale
-                scaleY = scale
+                scaleX = pressScale
+                scaleY = pressScale
             }
             .clip(RoundedCornerShape(999.dp))
             .background(pillColor)
             .clickable(
-                interactionSource = interaction,
+                interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(horizontal = hPad),
+            .padding(horizontal = horizontalPad),
         contentAlignment = Alignment.Center
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
             Icon(
                 imageVector = if (selected) selectedIcon else unselectedIcon,
                 contentDescription = label,
                 tint = contentColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(21.dp)
             )
             AnimatedVisibility(
                 visible = selected,
@@ -254,12 +276,14 @@ private fun FloatingDockTab(
                     fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         text = label,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp
+                        ),
                         color = contentColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
                         maxLines = 1
                     )
                 }

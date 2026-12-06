@@ -58,7 +58,9 @@ class TdClient(private val context: Context, private val scope: CoroutineScope, 
         keys.edit().putInt("api_id", id).putString("api_hash", hash).apply()
         val send = synchronized(this) {
             keysFlow.value = true
-            waitingForKeys.also { waitingForKeys = false }
+            val shouldSend = waitingForKeys || authFlow.value is TdApi.AuthorizationStateWaitTdlibParameters
+            waitingForKeys = false
+            shouldSend
         }
         if (send) scope.launch { runCatching { send(parameters()) } }
     }
