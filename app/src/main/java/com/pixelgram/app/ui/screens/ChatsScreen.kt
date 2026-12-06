@@ -588,4 +588,4 @@ private fun ChatRowItem(
     }
 }
 
-internal fun groupShape(index: Int, count: Int) = PixelRadii.listItemShape(index, count)
+internal fun groupShape(index: Int, count: Int) = PixelRadii.groupedRowShape(index, count)
