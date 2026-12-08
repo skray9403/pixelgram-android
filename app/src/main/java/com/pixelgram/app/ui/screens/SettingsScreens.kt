@@ -324,7 +324,7 @@ fun SettingsHubScreen(
                             onClick = onOpenArchived
                         )
                         ExpressiveSettingRow(
-                            title = "Hidden chats & Lock",
+                            title = "Passcode & Security",
                             subtitle = if (passcodeEnabled) "Passcode lock active" else "Set passcode lock",
                             icon = Icons.Rounded.Lock,
                             shape = PixelRadii.groupedRowShape(1, 3),
@@ -434,7 +434,7 @@ fun SettingsHubScreen(
                         )
                         ExpressiveSettingRow(
                             title = "Debug & TDLib Sync",
-                            subtitle = "$connectionStateLabel · Account #$activeAccountId · Hidden: $hiddenChatsCount",
+                            subtitle = "$connectionStateLabel · Account #$activeAccountId",
                             icon = Icons.Rounded.BugReport,
                             shape = PixelRadii.groupedRowShape(3, 4),
                             trailing = {
@@ -578,6 +578,8 @@ fun SettingsSubScreen(
 
     var showPasscodeDialog by remember { mutableStateOf(false) }
     var passcodePin by remember { mutableStateOf(prefs.passcodePin) }
+    var vaultPin by remember { mutableStateOf(prefs.vaultPin) }
+    var showVaultPinSetupDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(sub) {
         when (sub) {
@@ -1041,32 +1043,25 @@ fun SettingsSubScreen(
                                 }
                             }
                             Spacer(Modifier.height(18.dp))
-                            SettingsSectionHeader("Hidden Chats Vault (${hiddenChats.size})")
-                            if (hiddenChats.isEmpty()) {
-                                ExpressiveSettingRow(
-                                    title = "No hidden chats",
-                                    subtitle = "Open any chat's Chat Info to hide it behind your PIN",
-                                    icon = Icons.Rounded.VisibilityOff,
-                                    shape = PixelRadii.groupedRowShape(0, 1)
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    hiddenChats.forEachIndexed { idx, hc ->
-                                        ExpressiveSettingRow(
-                                            title = hc.name,
-                                            subtitle = hc.preview.ifBlank { "Tap to open hidden chat" },
-                                            icon = Icons.Rounded.VisibilityOff,
-                                            shape = PixelRadii.groupedRowShape(idx, hiddenChats.size),
-                                            trailing = {
-                                                TextButton(onClick = { onUnhideChat(hc.chatIdLong) }) {
-                                                    Text("Unhide")
-                                                }
-                                            },
-                                            onClick = { onOpenHiddenChat(hc) }
-                                        )
-                                    }
-                                }
-                            }
+                            SettingsSectionHeader("Secret Vault")
+                            ExpressiveSettingRow(
+                                title = "Secret Vault PIN",
+                                subtitle = if (vaultPin.isNotEmpty()) {
+                                    "Active · Long-press the pixelGram title or enter PIN in Search"
+                                } else {
+                                    "Set a separate PIN for your private chat vault"
+                                },
+                                icon = Icons.Rounded.Lock,
+                                shape = PixelRadii.groupedRowShape(0, 1),
+                                trailing = {
+                                    Text(
+                                        if (vaultPin.isNotEmpty()) "Set" else "Off",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (vaultPin.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                onClick = { showVaultPinSetupDialog = true }
+                            )
                         }
 
                         SettingsSubRoute.NOTIFICATIONS -> {
@@ -1566,6 +1561,51 @@ fun SettingsSubScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showPasscodeDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showVaultPinSetupDialog) {
+        var pinInput by remember { mutableStateOf(vaultPin) }
+        AlertDialog(
+            onDismissRequest = { showVaultPinSetupDialog = false },
+            title = { Text("Secret Vault PIN") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter a 4–6 digit PIN for your Secret Vault. Long-press the pixelGram title or type this PIN in Search to unlock.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
+                        label = { Text("Vault PIN (4–6 digits)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (pinInput.isEmpty() || pinInput.length >= 4) {
+                            vaultPin = pinInput
+                            prefs.vaultPin = pinInput
+                            showVaultPinSetupDialog = false
+                            onToast(if (pinInput.isEmpty()) "Vault PIN cleared" else "Secret Vault PIN saved")
+                        } else {
+                            onToast("Enter at least 4 digits")
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVaultPinSetupDialog = false }) { Text("Cancel") }
             }
         )
     }

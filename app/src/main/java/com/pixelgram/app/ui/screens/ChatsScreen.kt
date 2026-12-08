@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Archive
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.Close
@@ -99,6 +100,8 @@ fun ChatsScreen(
     onMuteChats: (Set<Long>, Boolean) -> Unit,
     onArchiveChats: (Set<Long>) -> Unit,
     onDeleteChats: (Set<Long>) -> Unit,
+    onHideChats: (Set<Long>) -> Unit = {},
+    onOpenVaultClick: () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
@@ -180,6 +183,16 @@ fun ChatsScreen(
                             )
                         }
                         IconButton(onClick = {
+                            onHideChats(selectedIds)
+                            selectedIds = emptySet()
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = "Move to Secret Vault",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        IconButton(onClick = {
                             onArchiveChats(selectedIds)
                             selectedIds = emptySet()
                         }) {
@@ -205,7 +218,13 @@ fun ChatsScreen(
                                 .weight(1f)
                                 .clip(CircleShape)
                                 .bouncyPress(0.98f)
-                                .clickable(onClick = onDiagnosticsClick)
+                                .combinedClickable(
+                                    onClick = onDiagnosticsClick,
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onOpenVaultClick()
+                                    }
+                                )
                                 .padding(horizontal = 4.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -444,7 +463,7 @@ fun ChatsScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRowItem(
+internal fun ChatRowItem(
     chat: ChatItem,
     isSelected: Boolean,
     onClick: () -> Unit,

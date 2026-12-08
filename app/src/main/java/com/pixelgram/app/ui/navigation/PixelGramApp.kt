@@ -96,7 +96,11 @@ import com.pixelgram.app.ui.screens.AuthScreen
 import com.pixelgram.app.ui.screens.ChatThreadScreen
 import com.pixelgram.app.ui.screens.ChatsScreen
 import com.pixelgram.app.ui.screens.ContactProfileScreen
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.pixelgram.app.ui.screens.SearchScreen
+import com.pixelgram.app.ui.screens.SecretVaultScreen
 import com.pixelgram.app.ui.screens.SettingsHubScreen
 import com.pixelgram.app.ui.screens.SettingsSubRoute
 import com.pixelgram.app.ui.screens.SettingsSubScreen
@@ -115,6 +119,7 @@ sealed class AppRoute {
     data object RootTabs : AppRoute()
     data object Search : AppRoute()
     data object Archived : AppRoute()
+    data object SecretVault : AppRoute()
     data class ChatThread(val chat: ChatItem) : AppRoute()
     data class ContactProfile(val chat: ChatItem) : AppRoute()
     data object SettingsHub : AppRoute()
@@ -330,11 +335,17 @@ fun PixelGramApp(
     val savedAccounts = remember(tdState.meId, meName) { Accounts.all(context) }
     val activeAccountId = remember { Accounts.active(context) }
     var hiddenChatIds by remember { mutableStateOf(prefs.hiddenChatIds) }
+    var vaultUnlocked by remember { mutableStateOf(false) }
+    var showVaultPinDialog by remember { mutableStateOf(false) }
+    var pendingVaultChat by remember { mutableStateOf<ChatItem?>(null) }
     val visibleChats = remember(liveChats, hiddenChatIds) {
         liveChats.filterNot { hiddenChatIds.contains(it.chatIdLong) }
     }
-    val hiddenChats = remember(liveChats, hiddenChatIds) {
-        liveChats.filter { hiddenChatIds.contains(it.chatIdLong) }
+    val visibleArchivedChats = remember(archivedChats, hiddenChatIds) {
+        archivedChats.filterNot { hiddenChatIds.contains(it.chatIdLong) }
+    }
+    val hiddenChats = remember(liveChats, archivedChats, hiddenChatIds) {
+        (liveChats + archivedChats).distinctBy { it.chatIdLong }.filter { hiddenChatIds.contains(it.chatIdLong) }
     }
     var starBalance by remember { mutableStateOf(0L) }
     LaunchedEffect(tdState.meId) {
@@ -345,6 +356,25 @@ fun PixelGramApp(
 
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.RootTabs) }
     val currentRoute = backStack.last()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && vaultUnlocked) {
+                vaultUnlocked = false
+                val idx = backStack.indexOfFirst { it == AppRoute.SecretVault }
+                if (idx >= 0) {
+                    while (backStack.size > idx) backStack.removeAt(backStack.lastIndex)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
+    LaunchedEffect(backStack.size, currentRoute) {
+        if (vaultUnlocked && backStack.none { it == AppRoute.SecretVault }) {
+            vaultUnlocked = false
+        }
+    }
     LaunchedEffect(currentRoute) {
         val openId = (currentRoute as? AppRoute.ChatThread)?.chat?.chatIdLong ?: 0L
         PixelNotifier.activeChatId = openId
@@ -530,7 +560,7 @@ fun PixelGramApp(
                             0 -> ChatsScreen(
                                 chats = visibleChats,
                                 folders = liveFolders,
-                                archivedCount = archivedChats.size,
+                                archivedCount = visibleArchivedChats.size,
                                 meInitials = meInitials,
                                 mePhotoPath = mePhotoPath,
                                 connectionStatus = connectionStatus,
@@ -561,6 +591,19 @@ fun PixelGramApp(
                                     ids.forEach { TdBridge.deleteChatHistory(backend.td, it) }
                                     toast("Deleted history for ${ids.size} chat(s)")
                                 },
+                                onHideChats = { ids ->
+                                    prefs.hideChats(ids)
+                                    hiddenChatIds = prefs.hiddenChatIds
+                                    toast("Moved ${ids.size} chat(s) to Secret Vault")
+                                },
+                                onOpenVaultClick = {
+                                    pendingVaultChat = null
+                                    if (vaultUnlocked) {
+                                        navigate(AppRoute.SecretVault)
+                                    } else {
+                                        showVaultPinDialog = true
+                                    }
+                                },
                                 listState = chatsListState
                             )
 
@@ -572,7 +615,12 @@ fun PixelGramApp(
                                     scope.launch {
                                         val existing = liveChats.firstOrNull { it.userIdLong == ct.userIdLong && it.userIdLong != 0L }
                                         if (existing != null) {
-                                            navigate(AppRoute.ChatThread(existing))
+                                            if (hiddenChatIds.contains(existing.chatIdLong) && !vaultUnlocked) {
+                                                pendingVaultChat = existing
+                                                showVaultPinDialog = true
+                                            } else {
+                                                navigate(AppRoute.ChatThread(existing))
+                                            }
                                         } else {
                                             val chatId = TdBridge.openPrivateChat(backend.td, ct.userIdLong)
                                             if (chatId != null) {
@@ -643,21 +691,62 @@ fun PixelGramApp(
 
             AppRoute.Search -> SearchScreen(
                 query = searchQuery,
-                chats = liveChats + archivedChats,
-                onSearchGlobal = { q -> TdBridge.searchGlobalChats(backend.td, q, tdState.files) },
-                onQueryChange = { searchQuery = it },
+                chats = visibleChats + visibleArchivedChats,
+                onSearchGlobal = { q ->
+                    TdBridge.searchGlobalChats(backend.td, q, tdState.files)
+                        .filterNot { hiddenChatIds.contains(it.chatIdLong) }
+                },
+                onQueryChange = { q ->
+                    if (prefs.vaultPin.isNotEmpty() && q == prefs.vaultPin) {
+                        searchQuery = ""
+                        vaultUnlocked = true
+                        if (backStack.lastOrNull() == AppRoute.Search) {
+                            backStack.removeAt(backStack.lastIndex)
+                        }
+                        navigate(AppRoute.SecretVault)
+                    } else {
+                        searchQuery = q
+                    }
+                },
                 onChatClick = { navigate(AppRoute.ChatThread(it)) },
                 onBack = { popBack() }
             )
 
             AppRoute.Archived -> ArchivedChatsScreen(
-                archivedChats = archivedChats,
+                archivedChats = visibleArchivedChats,
                 onChatClick = { navigate(AppRoute.ChatThread(it)) },
                 onUnarchive = { chat ->
                     TdBridge.unarchiveChat(backend.td, chat.chatIdLong)
                     toast("Unarchived ${chat.name}")
                 },
                 onBack = { popBack() }
+            )
+
+            AppRoute.SecretVault -> SecretVaultScreen(
+                chats = hiddenChats,
+                onChatClick = { navigate(AppRoute.ChatThread(it)) },
+                onUnhideChats = { ids ->
+                    prefs.unhideChats(ids)
+                    hiddenChatIds = prefs.hiddenChatIds
+                    toast("Moved ${ids.size} chat(s) back to Chats")
+                },
+                onPinChats = { ids, pin ->
+                    ids.forEach { TdBridge.togglePin(backend.td, it, pin) }
+                    toast(if (pin) "Pinned ${ids.size} chat(s)" else "Unpinned ${ids.size} chat(s)")
+                },
+                onMuteChats = { ids, mute ->
+                    ids.forEach { TdBridge.muteChat(backend.td, it, if (mute) Int.MAX_VALUE else 0) }
+                    toast(if (mute) "Muted ${ids.size} chat(s)" else "Unmuted ${ids.size} chat(s)")
+                },
+                onDeleteChats = { ids ->
+                    ids.forEach { TdBridge.deleteChatHistory(backend.td, it) }
+                    toast("Deleted history for ${ids.size} chat(s)")
+                },
+                onLockAndExit = {
+                    vaultUnlocked = false
+                    popBack()
+                    toast("Secret Vault locked")
+                }
             )
 
             is AppRoute.ChatThread -> {
@@ -1180,6 +1269,99 @@ fun PixelGramApp(
                 },
                 dismissButton = {
                     TextButton(onClick = { showPollDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            )
+        }
+
+        if (showVaultPinDialog) {
+            val isSetup = prefs.vaultPin.isEmpty()
+            var pinAttempt by remember(showVaultPinDialog) { mutableStateOf("") }
+            var pinError by remember(showVaultPinDialog) { mutableStateOf(false) }
+            AlertDialog(
+                onDismissRequest = {
+                    showVaultPinDialog = false
+                    pendingVaultChat = null
+                },
+                icon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                title = { Text(if (isSetup) "Create Secret Vault PIN" else "Unlock Secret Vault") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            if (isSetup) {
+                                "Set a 4–6 digit PIN for your Secret Vault. Hidden chats stay completely invisible until unlocked."
+                            } else {
+                                "Enter your Vault PIN to access your hidden chats."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = pinAttempt,
+                            onValueChange = {
+                                pinAttempt = it.filter(Char::isDigit).take(6)
+                                pinError = false
+                                if (!isSetup && pinAttempt == prefs.vaultPin) {
+                                    vaultUnlocked = true
+                                    showVaultPinDialog = false
+                                    navigate(AppRoute.SecretVault)
+                                    pendingVaultChat?.let { target ->
+                                        navigate(AppRoute.ChatThread(target))
+                                        pendingVaultChat = null
+                                    }
+                                }
+                            },
+                            label = { Text(if (isSetup) "New Vault PIN (4–6 digits)" else "Vault PIN") },
+                            singleLine = true,
+                            isError = pinError,
+                            supportingText = if (pinError) {
+                                { Text(if (isSetup) "Enter at least 4 digits" else "Incorrect Vault PIN") }
+                            } else null,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            if (isSetup) {
+                                if (pinAttempt.length >= 4) {
+                                    prefs.vaultPin = pinAttempt
+                                    vaultUnlocked = true
+                                    showVaultPinDialog = false
+                                    navigate(AppRoute.SecretVault)
+                                    toast("Secret Vault PIN created")
+                                } else {
+                                    pinError = true
+                                }
+                            } else {
+                                if (pinAttempt == prefs.vaultPin) {
+                                    vaultUnlocked = true
+                                    showVaultPinDialog = false
+                                    navigate(AppRoute.SecretVault)
+                                    pendingVaultChat?.let { target ->
+                                        navigate(AppRoute.ChatThread(target))
+                                        pendingVaultChat = null
+                                    }
+                                } else {
+                                    pinError = true
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (isSetup) "Create & Open" else "Unlock")
+                    }
+                },
+                dismissButton = {
+                    TextButton(
+                        onClick = {
+                            showVaultPinDialog = false
+                            pendingVaultChat = null
+                        }
+                    ) {
                         Text("Cancel")
                     }
                 }

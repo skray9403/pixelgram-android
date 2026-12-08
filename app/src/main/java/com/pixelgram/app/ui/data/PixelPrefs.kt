@@ -43,6 +43,10 @@ class PixelPrefs(context: Context) {
         get() = prefs.getString("passcode_pin", "") ?: ""
         set(value) { prefs.edit().putString("passcode_pin", value).apply() }
 
+    var vaultPin: String
+        get() = prefs.getString("vault_pin", "") ?: ""
+        set(value) { prefs.edit().putString("vault_pin", value).apply() }
+
     var autoDownloadMobile: Boolean
         get() = prefs.getBoolean("auto_dl_mobile", true)
         set(value) { prefs.edit().putBoolean("auto_dl_mobile", value).apply() }
@@ -99,6 +103,16 @@ class PixelPrefs(context: Context) {
         }
         hiddenChatIds = current
         return nowHidden
+    }
+
+    fun hideChats(chatIds: Set<Long>) {
+        if (chatIds.isEmpty()) return
+        hiddenChatIds = hiddenChatIds + chatIds
+    }
+
+    fun unhideChats(chatIds: Set<Long>) {
+        if (chatIds.isEmpty()) return
+        hiddenChatIds = hiddenChatIds - chatIds
     }
 
     fun exportToJson(): String {
