@@ -77,11 +77,10 @@ import com.pixelgram.app.auth.AuthStep
 import com.pixelgram.app.ui.data.PixelPrefs
 import com.pixelgram.app.backend.PixelBackend
 import com.pixelgram.app.backend.TdBridge
+import com.pixelgram.app.backend.TdBridge.toChatItem
+import com.pixelgram.app.backend.TdBridge.toChatMessage
 import com.pixelgram.app.backend.TdBridgeExtras
 import com.pixelgram.app.notify.PixelNotifier
-
-.toChatItem
-.toChatMessage
 import com.pixelgram.app.td.ChatKind
 import com.pixelgram.app.td.LIST_ARCHIVE
 import com.pixelgram.app.td.LIST_MAIN

@@ -511,14 +511,14 @@ object TdBridgeExtras {
             }
             url.startsWith("tg://join", ignoreCase = true) -> {
                 val invite = Regex("invite=([^&]+)").find(url)?.groupValues?.getOrNull(1) ?: return@runCatching null
-                td.send(TdApi.JoinChatByInviteLink("https://t.me/+$invite")).id
+                (td.send(TdApi.JoinChatByInviteLink("https://t.me/+$invite")) as? TdApi.ChatJoinResultSuccess)?.chatId
             }
             url.startsWith("tg://user", ignoreCase = true) -> {
                 val uid = Regex("id=(\\d+)").find(url)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: return@runCatching null
                 td.send(TdApi.CreatePrivateChat(uid, false)).id
             }
             url.contains("t.me/+") || url.contains("t.me/joinchat/") -> {
-                td.send(TdApi.JoinChatByInviteLink(url)).id
+                (td.send(TdApi.JoinChatByInviteLink(url)) as? TdApi.ChatJoinResultSuccess)?.chatId
             }
             url.contains("t.me/") || url.contains("telegram.me/") || url.contains("telegram.dog/") -> {
                 val path = url.substringAfter("t.me/", "")
