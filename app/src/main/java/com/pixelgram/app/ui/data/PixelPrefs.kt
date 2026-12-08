@@ -2,6 +2,8 @@ package com.pixelgram.app.ui.data
 
 import android.content.Context
 import com.pixelgram.app.ui.theme.PixelAccent
+import org.json.JSONArray
+import org.json.JSONObject
 
 class PixelPrefs(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("pixelgram_prefs", Context.MODE_PRIVATE)
@@ -68,4 +70,89 @@ class PixelPrefs(context: Context) {
     var includeMutedChats: Boolean
         get() = prefs.getBoolean("include_muted_chats", false)
         set(value) { prefs.edit().putBoolean("include_muted_chats", value).apply() }
+
+    var hidePhoneNumber: Boolean
+        get() = prefs.getBoolean("hide_phone_number", false)
+        set(value) { prefs.edit().putBoolean("hide_phone_number", value).apply() }
+
+    var osNotificationsEnabled: Boolean
+        get() = prefs.getBoolean("os_notifications_enabled", true)
+        set(value) { prefs.edit().putBoolean("os_notifications_enabled", value).apply() }
+
+    var hiddenChatIds: Set<Long>
+        get() = prefs.getStringSet("hidden_chat_ids", emptySet())
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: emptySet()
+        set(value) {
+            prefs.edit().putStringSet("hidden_chat_ids", value.map { it.toString() }.toSet()).apply()
+        }
+
+    fun toggleHiddenChat(chatId: Long): Boolean {
+        val current = hiddenChatIds.toMutableSet()
+        val nowHidden = if (current.contains(chatId)) {
+            current.remove(chatId)
+            false
+        } else {
+            current.add(chatId)
+            true
+        }
+        hiddenChatIds = current
+        return nowHidden
+    }
+
+    fun exportToJson(): String {
+        val obj = JSONObject()
+        obj.put("version", 1)
+        obj.put("isDark", isDark)
+        obj.put("accent", accent.name)
+        obj.put("reducedMotion", reducedMotion)
+        obj.put("compactDockEnabled", compactDockEnabled)
+        obj.put("messageFontSizeSp", messageFontSizeSp.toDouble())
+        obj.put("selectedLanguage", selectedLanguage)
+        obj.put("confirmSensitive", confirmSensitive)
+        obj.put("autoDownloadMobile", autoDownloadMobile)
+        obj.put("autoDownloadWifi", autoDownloadWifi)
+        obj.put("powerThreshold", powerThreshold.toDouble())
+        obj.put("animatedStickers", animatedStickers)
+        obj.put("autoplayVideos", autoplayVideos)
+        obj.put("showBadgeIcon", showBadgeIcon)
+        obj.put("includeMutedChats", includeMutedChats)
+        obj.put("hidePhoneNumber", hidePhoneNumber)
+        obj.put("osNotificationsEnabled", osNotificationsEnabled)
+        val hiddenArr = JSONArray()
+        hiddenChatIds.forEach { hiddenArr.put(it) }
+        obj.put("hiddenChatIds", hiddenArr)
+        return obj.toString(2)
+    }
+
+    fun importFromJson(raw: String): Boolean = runCatching {
+        val obj = JSONObject(raw)
+        if (obj.has("isDark")) isDark = obj.getBoolean("isDark")
+        if (obj.has("accent")) {
+            val acc = PixelAccent.entries.firstOrNull { it.name == obj.getString("accent") }
+            if (acc != null) accent = acc
+        }
+        if (obj.has("reducedMotion")) reducedMotion = obj.getBoolean("reducedMotion")
+        if (obj.has("compactDockEnabled")) compactDockEnabled = obj.getBoolean("compactDockEnabled")
+        if (obj.has("messageFontSizeSp")) messageFontSizeSp = obj.getDouble("messageFontSizeSp").toFloat()
+        if (obj.has("selectedLanguage")) selectedLanguage = obj.getString("selectedLanguage")
+        if (obj.has("confirmSensitive")) confirmSensitive = obj.getBoolean("confirmSensitive")
+        if (obj.has("autoDownloadMobile")) autoDownloadMobile = obj.getBoolean("autoDownloadMobile")
+        if (obj.has("autoDownloadWifi")) autoDownloadWifi = obj.getBoolean("autoDownloadWifi")
+        if (obj.has("powerThreshold")) powerThreshold = obj.getDouble("powerThreshold").toFloat()
+        if (obj.has("animatedStickers")) animatedStickers = obj.getBoolean("animatedStickers")
+        if (obj.has("autoplayVideos")) autoplayVideos = obj.getBoolean("autoplayVideos")
+        if (obj.has("showBadgeIcon")) showBadgeIcon = obj.getBoolean("showBadgeIcon")
+        if (obj.has("includeMutedChats")) includeMutedChats = obj.getBoolean("includeMutedChats")
+        if (obj.has("hidePhoneNumber")) hidePhoneNumber = obj.getBoolean("hidePhoneNumber")
+        if (obj.has("osNotificationsEnabled")) osNotificationsEnabled = obj.getBoolean("osNotificationsEnabled")
+        if (obj.has("hiddenChatIds")) {
+            val arr = obj.getJSONArray("hiddenChatIds")
+            val ids = mutableSetOf<Long>()
+            for (i in 0 until arr.length()) ids.add(arr.getLong(i))
+            hiddenChatIds = ids
+        }
+        true
+    }.getOrDefault(false)
 }

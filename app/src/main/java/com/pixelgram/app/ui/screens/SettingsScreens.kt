@@ -75,6 +75,33 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.account.SavedAccount
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.BugReport
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Restore
+import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.ui.platform.LocalContext
+import com.pixelgram.app.BuildConfig
+import com.pixelgram.app.backend.StickerSetItem
+import com.pixelgram.app.backend.TdBridgeExtras
+import com.pixelgram.app.td.FolderInfo
+import com.pixelgram.app.td.TdClient
+import com.pixelgram.app.ui.components.SensitiveConfirmDialog
+import com.pixelgram.app.ui.data.ChatItem
+import com.pixelgram.app.update.AppUpdater
+import com.pixelgram.app.update.UpdateCheckResult
+
 import com.pixelgram.app.ui.components.PixelAvatar
 import com.pixelgram.app.ui.components.bouncyPress
 import com.pixelgram.app.ui.data.NotificationScopesState
@@ -134,8 +161,20 @@ fun SettingsHubScreen(
     onOpenSub: (SettingsSubRoute) -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenSavedMessages: () -> Unit = {},
+    starBalance: Long = 0L,
+    isPremium: Boolean = false,
+    hiddenChatsCount: Int = 0,
+    connectionStateLabel: String = "Connected",
+    onForceSync: () -> Unit = {},
+    onToast: (String) -> Unit = {}
 ) {
+    val hubScope = rememberCoroutineScope()
+    val hubContext = LocalContext.current
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateResult by remember { mutableStateOf<UpdateCheckResult?>(null) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -343,6 +382,78 @@ fun SettingsHubScreen(
                     Spacer(Modifier.height(20.dp))
                 }
 
+                item(key = "pixie_extras_section") {
+                    SettingsSectionHeader("Telegram & Tools")
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        ExpressiveSettingRow(
+                            title = "Saved Messages",
+                            subtitle = "Personal cloud notes & bookmarks",
+                            icon = Icons.Rounded.Bookmark,
+                            shape = PixelRadii.groupedRowShape(0, 4),
+                            onClick = onOpenSavedMessages
+                        )
+                        ExpressiveSettingRow(
+                            title = if (isPremium) "Telegram Premium · Active" else "Telegram Stars & Premium",
+                            subtitle = "Stars balance: $starBalance ★",
+                            icon = Icons.Rounded.Star,
+                            shape = PixelRadii.groupedRowShape(1, 4),
+                            onClick = { onOpenSub(SettingsSubRoute.ACCOUNT) }
+                        )
+                        ExpressiveSettingRow(
+                            title = if (checkingUpdate) "Checking for updates…" else "Check for Updates",
+                            subtitle = updateResult?.let {
+                                if (it.hasUpdate) "Build #${it.latestRunNumber} available · tap to open"
+                                else "Up to date (v${BuildConfig.VERSION_NAME} · #${BuildConfig.VERSION_CODE})"
+                            } ?: "v${BuildConfig.VERSION_NAME} (build #${BuildConfig.VERSION_CODE})",
+                            icon = Icons.Rounded.SystemUpdate,
+                            shape = PixelRadii.groupedRowShape(2, 4),
+                            onClick = {
+                                if (updateResult?.hasUpdate == true) {
+                                    runCatching {
+                                        hubContext.startActivity(
+                                            Intent(Intent.ACTION_VIEW, Uri.parse(updateResult!!.runUrl))
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        )
+                                    }
+                                } else if (!checkingUpdate) {
+                                    checkingUpdate = true
+                                    hubScope.launch {
+                                        val res = AppUpdater.checkForUpdate()
+                                        updateResult = res
+                                        checkingUpdate = false
+                                        onToast(
+                                            when {
+                                                res.error != null -> "Update check failed: ${res.error}"
+                                                res.hasUpdate -> "New build #${res.latestRunNumber} available!"
+                                                else -> "You're on the latest build (#${BuildConfig.VERSION_CODE})"
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                        ExpressiveSettingRow(
+                            title = "Debug & TDLib Sync",
+                            subtitle = "$connectionStateLabel · Account #$activeAccountId · Hidden: $hiddenChatsCount",
+                            icon = Icons.Rounded.BugReport,
+                            shape = PixelRadii.groupedRowShape(3, 4),
+                            trailing = {
+                                IconButton(onClick = {
+                                    onForceSync()
+                                    onToast("Forcing TDLib chat sync…")
+                                }) {
+                                    Icon(Icons.Rounded.Sync, "Force sync")
+                                }
+                            },
+                            onClick = {
+                                onForceSync()
+                                onToast("TDLib: $connectionStateLabel · v${BuildConfig.VERSION_NAME} (#${BuildConfig.VERSION_CODE})")
+                            }
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+
                 item(key = "logout_section") {
                     ExpressiveSettingRow(
                         title = "Log out",
@@ -351,10 +462,19 @@ fun SettingsHubScreen(
                         shape = PixelRadii.groupedRowShape(0, 1),
                         titleColor = MaterialTheme.colorScheme.error,
                         iconTint = MaterialTheme.colorScheme.error,
-                        onClick = onLogout
+                        onClick = { showLogoutConfirm = true }
                     )
                 }
             }
+        }
+        if (showLogoutConfirm) {
+            SensitiveConfirmDialog(
+                title = "Log out of Telegram?",
+                message = "This disconnects your current TDLib session on this device.",
+                confirmLabel = "Log out",
+                onConfirm = onLogout,
+                onDismiss = { showLogoutConfirm = false }
+            )
         }
     }
 }
@@ -395,9 +515,53 @@ fun SettingsSubScreen(
     onLogout: () -> Unit,
     onToast: (String) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    td: TdClient? = null,
+    liveFolders: List<FolderInfo> = emptyList(),
+    hiddenChats: List<ChatItem> = emptyList(),
+    onOpenHiddenChat: (ChatItem) -> Unit = {},
+    onUnhideChat: (Long) -> Unit = {},
+    starBalance: Long = 0L,
+    isPremium: Boolean = false
 ) {
     val scope = rememberCoroutineScope()
+    val subContext = LocalContext.current
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var showCreateFolderDialog by remember { mutableStateOf(false) }
+    var installedStickers by remember { mutableStateOf<List<StickerSetItem>>(emptyList()) }
+    var hidePhone by remember { mutableStateOf(prefs.hidePhoneNumber) }
+    var osNotifs by remember { mutableStateOf(prefs.osNotificationsEnabled) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val ok = runCatching {
+                subContext.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(prefs.exportToJson().toByteArray(Charsets.UTF_8))
+                }
+                true
+            }.getOrDefault(false)
+            onToast(if (ok) "Settings backup exported" else "Export failed")
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val raw = runCatching {
+                subContext.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+            }.getOrNull()
+            val ok = raw != null && prefs.importFromJson(raw)
+            onToast(if (ok) "Settings restored! Reopen app to apply theme." else "Invalid backup file")
+        }
+    }
+
+    LaunchedEffect(sub, td) {
+        if (sub == SettingsSubRoute.CHAT_SETTINGS && td != null) {
+            installedStickers = TdBridgeExtras.loadInstalledStickerSets(td)
+        }
+    }
 
     var sessions by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
     var loadingSessions by remember { mutableStateOf(false) }
@@ -526,19 +690,57 @@ fun SettingsSubScreen(
                                 ExpressiveSettingRow(
                                     title = meName,
                                     subtitle = "Display name",
-                                    shape = PixelRadii.groupedRowShape(0, 3)
+                                    shape = PixelRadii.groupedRowShape(0, 5)
                                 )
                                 ExpressiveSettingRow(
                                     title = if (meUsername.isNotBlank()) "@$meUsername" else "Not set",
                                     subtitle = "Username",
-                                    shape = PixelRadii.groupedRowShape(1, 3)
+                                    shape = PixelRadii.groupedRowShape(1, 5)
                                 )
                                 ExpressiveSettingRow(
-                                    title = if (mePhone.isNotBlank()) "+$mePhone" else "Hidden",
-                                    subtitle = "Phone number",
-                                    shape = PixelRadii.groupedRowShape(2, 3)
+                                    title = when {
+                                        mePhone.isBlank() -> "Hidden"
+                                        hidePhone -> "+••• •••• ${mePhone.takeLast(3)}"
+                                        else -> "+$mePhone"
+                                    },
+                                    subtitle = if (hidePhone) "Phone number (masked in UI)" else "Phone number",
+                                    shape = PixelRadii.groupedRowShape(2, 5)
+                                )
+                                ExpressiveSettingRow(
+                                    title = "Edit Name, @Username & Bio",
+                                    subtitle = "Update live Telegram profile via TDLib",
+                                    icon = Icons.Rounded.Edit,
+                                    shape = PixelRadii.groupedRowShape(3, 5),
+                                    onClick = { showEditProfileDialog = true }
+                                )
+                                ExpressiveSettingRow(
+                                    title = "Hide phone number in UI",
+                                    subtitle = "Mask your phone number in Settings",
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    shape = PixelRadii.groupedRowShape(4, 5),
+                                    trailing = {
+                                        Switch(
+                                            checked = hidePhone,
+                                            onCheckedChange = {
+                                                hidePhone = it
+                                                prefs.hidePhoneNumber = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        hidePhone = !hidePhone
+                                        prefs.hidePhoneNumber = hidePhone
+                                    }
                                 )
                             }
+                            Spacer(Modifier.height(14.dp))
+                            SettingsSectionHeader("Telegram Stars & Premium")
+                            ExpressiveSettingRow(
+                                title = if (isPremium) "Telegram Premium Active" else "Telegram Stars Balance",
+                                subtitle = "$starBalance ★ available",
+                                icon = Icons.Rounded.Star,
+                                shape = PixelRadii.groupedRowShape(0, 1)
+                            )
                             Spacer(Modifier.height(18.dp))
                             SettingsSectionHeader("Switch Account")
                             val totalRows = savedAccounts.size + 1
@@ -665,6 +867,35 @@ fun SettingsSubScreen(
                                         valueRange = 12f..17f,
                                         steps = 4
                                     )
+                                }
+                            }
+                            if (installedStickers.isNotEmpty()) {
+                                Spacer(Modifier.height(18.dp))
+                                SettingsSectionHeader("Installed Sticker Packs (${installedStickers.size})")
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    installedStickers.take(15).forEachIndexed { idx, set ->
+                                        ExpressiveSettingRow(
+                                            title = set.title,
+                                            subtitle = "${set.size} stickers · @${set.name}",
+                                            icon = Icons.Rounded.SentimentSatisfiedAlt,
+                                            shape = PixelRadii.groupedRowShape(idx, installedStickers.take(15).size),
+                                            trailing = {
+                                                IconButton(onClick = {
+                                                    if (td != null) {
+                                                        scope.launch {
+                                                            val ok = TdBridgeExtras.toggleStickerSet(td, set.id, false)
+                                                            if (ok) {
+                                                                installedStickers = installedStickers.filterNot { it.id == set.id }
+                                                                onToast("Removed ${set.title}")
+                                                            }
+                                                        }
+                                                    }
+                                                }) {
+                                                    Icon(Icons.Rounded.DeleteOutline, "Remove", tint = MaterialTheme.colorScheme.error)
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -809,9 +1040,57 @@ fun SettingsSubScreen(
                                     }
                                 }
                             }
+                            Spacer(Modifier.height(18.dp))
+                            SettingsSectionHeader("Hidden Chats Vault (${hiddenChats.size})")
+                            if (hiddenChats.isEmpty()) {
+                                ExpressiveSettingRow(
+                                    title = "No hidden chats",
+                                    subtitle = "Open any chat's Chat Info to hide it behind your PIN",
+                                    icon = Icons.Rounded.VisibilityOff,
+                                    shape = PixelRadii.groupedRowShape(0, 1)
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    hiddenChats.forEachIndexed { idx, hc ->
+                                        ExpressiveSettingRow(
+                                            title = hc.name,
+                                            subtitle = hc.preview.ifBlank { "Tap to open hidden chat" },
+                                            icon = Icons.Rounded.VisibilityOff,
+                                            shape = PixelRadii.groupedRowShape(idx, hiddenChats.size),
+                                            trailing = {
+                                                TextButton(onClick = { onUnhideChat(hc.chatIdLong) }) {
+                                                    Text("Unhide")
+                                                }
+                                            },
+                                            onClick = { onOpenHiddenChat(hc) }
+                                        )
+                                    }
+                                }
+                            }
                         }
 
                         SettingsSubRoute.NOTIFICATIONS -> {
+                            SettingsSectionHeader("Device Notifications")
+                            ExpressiveSettingRow(
+                                title = "Android OS Notifications",
+                                subtitle = "Show MessagingStyle alerts with direct reply",
+                                icon = Icons.Rounded.Notifications,
+                                shape = PixelRadii.groupedRowShape(0, 1),
+                                trailing = {
+                                    Switch(
+                                        checked = osNotifs,
+                                        onCheckedChange = {
+                                            osNotifs = it
+                                            prefs.osNotificationsEnabled = it
+                                        }
+                                    )
+                                },
+                                onClick = {
+                                    osNotifs = !osNotifs
+                                    prefs.osNotificationsEnabled = osNotifs
+                                }
+                            )
+                            Spacer(Modifier.height(14.dp))
                             var showBadge by remember { mutableStateOf(prefs.showBadgeIcon) }
                             var includeMuted by remember { mutableStateOf(prefs.includeMutedChats) }
                             SettingsSectionHeader("Telegram Scopes (Live TDLib)")
@@ -1006,25 +1285,72 @@ fun SettingsSubScreen(
                                     }
                                 )
                             }
+                            Spacer(Modifier.height(18.dp))
+                            SettingsSectionHeader("Settings Backup & Restore")
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                ExpressiveSettingRow(
+                                    title = "Export settings backup (JSON)",
+                                    subtitle = "Save theme, preferences & hidden chats list",
+                                    icon = Icons.Rounded.Backup,
+                                    shape = PixelRadii.groupedRowShape(0, 2),
+                                    onClick = { exportBackupLauncher.launch("pixelgram-backup.json") }
+                                )
+                                ExpressiveSettingRow(
+                                    title = "Restore settings from backup",
+                                    subtitle = "Import a previously saved JSON backup",
+                                    icon = Icons.Rounded.Restore,
+                                    shape = PixelRadii.groupedRowShape(1, 2),
+                                    onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) }
+                                )
+                            }
                         }
 
                         SettingsSubRoute.CHAT_FOLDERS -> {
-                            SettingsSectionHeader("Synced Telegram Folders")
-                            val displayFolders = if (folderNames.isEmpty()) listOf("All", "Unread") else folderNames
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                displayFolders.forEachIndexed { idx, fname ->
-                                    ExpressiveSettingRow(
-                                        title = fname,
-                                        subtitle = if (fname in setOf("All", "Unread", "Personal", "Groups", "Channels", "Bots")) {
-                                            "Built-in filter"
-                                        } else {
-                                            "Cloud Telegram folder"
-                                        },
-                                        icon = Icons.Rounded.Folder,
-                                        shape = PixelRadii.groupedRowShape(idx, displayFolders.size)
-                                    )
+                            SettingsSectionHeader("Cloud Telegram Folders")
+                            if (liveFolders.isEmpty()) {
+                                val displayFolders = if (folderNames.isEmpty()) listOf("All", "Unread") else folderNames
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    displayFolders.forEachIndexed { idx, fname ->
+                                        ExpressiveSettingRow(
+                                            title = fname,
+                                            subtitle = "Built-in filter",
+                                            icon = Icons.Rounded.Folder,
+                                            shape = PixelRadii.groupedRowShape(idx, displayFolders.size)
+                                        )
+                                    }
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    liveFolders.forEachIndexed { idx, f ->
+                                        ExpressiveSettingRow(
+                                            title = f.title,
+                                            subtitle = "Cloud folder #${f.id}",
+                                            icon = Icons.Rounded.Folder,
+                                            shape = PixelRadii.groupedRowShape(idx, liveFolders.size),
+                                            trailing = {
+                                                IconButton(onClick = {
+                                                    if (td != null) {
+                                                        scope.launch {
+                                                            val ok = TdBridgeExtras.deleteFolder(td, f.id)
+                                                            onToast(if (ok) "Deleted folder ${f.title}" else "Could not delete folder")
+                                                        }
+                                                    }
+                                                }) {
+                                                    Icon(Icons.Rounded.DeleteOutline, "Delete folder", tint = MaterialTheme.colorScheme.error)
+                                                }
+                                            }
+                                        )
+                                    }
                                 }
                             }
+                            Spacer(Modifier.height(14.dp))
+                            ExpressiveSettingRow(
+                                title = "Create new folder",
+                                subtitle = "Add a synced cloud Telegram folder",
+                                icon = Icons.Rounded.Add,
+                                shape = PixelRadii.groupedRowShape(0, 1),
+                                onClick = { showCreateFolderDialog = true }
+                            )
                         }
 
                         SettingsSubRoute.POWER_SAVING -> {
@@ -1114,6 +1440,89 @@ fun SettingsSubScreen(
                 }
             }
         }
+    }
+
+    if (showEditProfileDialog) {
+        val parts = meName.split(" ", limit = 2)
+        var first by remember { mutableStateOf(parts.firstOrNull().orEmpty()) }
+        var last by remember { mutableStateOf(parts.getOrNull(1).orEmpty()) }
+        var uname by remember { mutableStateOf(meUsername) }
+        var bio by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showEditProfileDialog = false },
+            title = { Text("Edit Telegram Profile") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = first, onValueChange = { first = it }, label = { Text("First name") }, singleLine = true)
+                    OutlinedTextField(value = last, onValueChange = { last = it }, label = { Text("Last name") }, singleLine = true)
+                    OutlinedTextField(value = uname, onValueChange = { uname = it }, label = { Text("@username") }, singleLine = true)
+                    OutlinedTextField(value = bio, onValueChange = { bio = it }, label = { Text("Bio (optional)") }, maxLines = 3)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (td != null) {
+                        scope.launch {
+                            if (first.isNotBlank()) TdBridgeExtras.updateProfileName(td, first, last)
+                            if (uname != meUsername) TdBridgeExtras.updateUsername(td, uname)
+                            if (bio.isNotBlank()) TdBridgeExtras.updateBio(td, bio)
+                            onToast("Profile updated via TDLib")
+                        }
+                    }
+                    showEditProfileDialog = false
+                }) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditProfileDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showCreateFolderDialog) {
+        var title by remember { mutableStateOf("") }
+        var incContacts by remember { mutableStateOf(true) }
+        var incGroups by remember { mutableStateOf(true) }
+        var incChannels by remember { mutableStateOf(false) }
+        var incBots by remember { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { showCreateFolderDialog = false },
+            title = { Text("Create Cloud Folder") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Folder name") }, singleLine = true)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Include Contacts")
+                        Switch(checked = incContacts, onCheckedChange = { incContacts = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Include Groups")
+                        Switch(checked = incGroups, onCheckedChange = { incGroups = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Include Channels")
+                        Switch(checked = incChannels, onCheckedChange = { incChannels = it })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+                        Text("Include Bots")
+                        Switch(checked = incBots, onCheckedChange = { incBots = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (title.isNotBlank() && td != null) {
+                        scope.launch {
+                            val ok = TdBridgeExtras.createFolder(td, title.trim(), incContacts, incGroups, incChannels, incBots)
+                            onToast(if (ok) "Folder created" else "Could not create folder")
+                        }
+                    }
+                    showCreateFolderDialog = false
+                }) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreateFolderDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 
     if (showPasscodeDialog) {

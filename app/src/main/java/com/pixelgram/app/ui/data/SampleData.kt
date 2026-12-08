@@ -2,6 +2,7 @@ package com.pixelgram.app.ui.data
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.pixelgram.app.backend.InlineButtonItem
 import com.pixelgram.app.td.ChatKind
 
 @Immutable
@@ -23,7 +24,8 @@ data class ChatItem(
     val kind: ChatKind = ChatKind.Private,
     val isVerified: Boolean = false,
     val isTyping: Boolean = false,
-    val userIdLong: Long = 0L
+    val userIdLong: Long = 0L,
+    val isForum: Boolean = false
 )
 
 @Immutable
@@ -36,7 +38,8 @@ data class ContactItem(
     val status: String,
     val isOnline: Boolean = false,
     val photoPath: String? = null,
-    val userIdLong: Long = 0L
+    val userIdLong: Long = 0L,
+    val isForum: Boolean = false
 )
 
 enum class GroupPos { SINGLE, TOP, MIDDLE, BOTTOM }
@@ -61,7 +64,8 @@ data class ChatMessage(
     val reactions: List<String> = emptyList(),
     val mediaDurationSec: Int = 0,
     val mimeType: String? = null,
-    val pollOptions: List<PollOptionItem> = emptyList()
+    val pollOptions: List<PollOptionItem> = emptyList(),
+    val inlineButtons: List<List<InlineButtonItem>> = emptyList()
 )
 
 @Immutable

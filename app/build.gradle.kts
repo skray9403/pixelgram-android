@@ -16,6 +16,11 @@ fun credential(name: String): String? =
         ?: providers.gradleProperty(name).orNull?.trim()?.takeIf { it.isNotBlank() }
         ?: System.getenv(name)?.trim()?.takeIf { it.isNotBlank() })
 
+val ciRunNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 2
+val appVersionCode = ciRunNumber.coerceAtLeast(2)
+val appVersionName = "1.2.$ciRunNumber"
+val hasReleaseKey = credential("RELEASE_STORE_FILE") != null
+
 android {
     namespace = "com.pixelgram.app"
     compileSdk = 35
@@ -24,8 +29,8 @@ android {
         applicationId = "com.pixelgram.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
         vectorDrawables { useSupportLibrary = true }
         buildConfigField("int", "API_ID", (credential("API_ID")?.toIntOrNull() ?: 0).toString())
         buildConfigField("String", "API_HASH", "\"${credential("API_HASH").orEmpty()}\"")
@@ -35,7 +40,26 @@ android {
         }
     }
 
+    signingConfigs {
+        if (hasReleaseKey) {
+            create("release") {
+                val store = credential("RELEASE_STORE_FILE")
+                if (store != null) {
+                    storeFile = rootProject.file(store)
+                    storePassword = credential("RELEASE_STORE_PASSWORD")
+                    keyAlias = credential("RELEASE_KEY_ALIAS")
+                    keyPassword = credential("RELEASE_KEY_PASSWORD")
+                }
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (hasReleaseKey) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -43,6 +67,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            signingConfig = if (hasReleaseKey) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

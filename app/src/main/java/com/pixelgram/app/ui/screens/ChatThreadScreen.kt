@@ -123,12 +123,42 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.pixelgram.app.td.ChatKind
+import android.net.Uri
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.material.icons.automirrored.rounded.Forward
+import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.SentimentSatisfiedAlt
+import androidx.compose.material.icons.rounded.TextFormat
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.Videocam
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import com.pixelgram.app.backend.ForumTopicItem
+import com.pixelgram.app.backend.InlineBotResultsItem
+import com.pixelgram.app.backend.InlineButtonItem
+import com.pixelgram.app.backend.TdBridge
+import com.pixelgram.app.backend.TdBridgeExtras
+import com.pixelgram.app.td.TdClient
+import com.pixelgram.app.ui.components.AdminPanelSheet
+import com.pixelgram.app.ui.components.ForumTopicsSheet
+import com.pixelgram.app.ui.components.ForwardChatSheet
+import com.pixelgram.app.ui.components.InAppDocumentPreviewDialog
+import com.pixelgram.app.ui.components.InAppVideoViewerDialog
+import com.pixelgram.app.ui.components.JumpToDateDialog
+import com.pixelgram.app.ui.components.ScheduleMessageSheet
+import com.pixelgram.app.ui.components.StickerGifSheet
+import kotlinx.coroutines.launch
+
 import com.pixelgram.app.ui.components.PixelAvatar
 import com.pixelgram.app.ui.components.bouncyPress
 import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.data.ChatMessage
 import com.pixelgram.app.ui.theme.PixelRadii
-import kotlinx.coroutines.launch
 import java.io.File
 
 
@@ -176,8 +206,98 @@ fun ChatThreadScreen(
     onSearchClick: () -> Unit,
     onBack: () -> Unit,
     onToast: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    td: TdClient? = null,
+    allChats: List<ChatItem> = emptyList(),
+    onSendRichOrScheduled: ((String, ChatMessage?, Int, Int) -> Unit)? = null
 ) {
+    val scope = rememberCoroutineScope()
+    var showTopMenu by remember { mutableStateOf(false) }
+    var showStickerSheet by remember { mutableStateOf(false) }
+    var forwardMsg by remember { mutableStateOf<ChatMessage?>(null) }
+    var showScheduleSheet by remember { mutableStateOf(false) }
+    var scheduledMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+    var showJumpDateDialog by remember { mutableStateOf(false) }
+    var showForumSheet by remember { mutableStateOf(false) }
+    var forumTopics by remember { mutableStateOf<List<ForumTopicItem>>(emptyList()) }
+    var activeTopicId by remember { mutableIntStateOf(0) }
+    var activeTopicName by remember { mutableStateOf("") }
+    var showAdminSheet by remember { mutableStateOf(false) }
+    var showFormatBar by remember { mutableStateOf(false) }
+    var selfDestructSec by remember { mutableIntStateOf(0) }
+    var inlineBotResults by remember { mutableStateOf<InlineBotResultsItem?>(null) }
+    var videoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var docPreview by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
+
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var pendingVideoFile by remember { mutableStateOf<File?>(null) }
+    val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+        val file = pendingCameraFile
+        if (ok && file != null && file.exists() && td != null && chat.chatIdLong != 0L) {
+            scope.launch {
+                val sent = TdBridgeExtras.sendPhotoWithSelfDestruct(td, chat.chatIdLong, file.absolutePath, "", selfDestructSec)
+                onToast(if (sent) (if (selfDestructSec != 0) "Self-destruct photo sent" else "Photo sent") else "Failed to send photo")
+                selfDestructSec = 0
+            }
+        }
+    }
+    val captureVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CaptureVideo()) { ok ->
+        val file = pendingVideoFile
+        if (ok && file != null && file.exists() && td != null && chat.chatIdLong != 0L) {
+            scope.launch {
+                val sent = TdBridgeExtras.sendVideoNoteMessage(td, chat.chatIdLong, file.absolutePath, 5)
+                onToast(if (sent) "Video note sent" else "Failed to send video note")
+            }
+        }
+    }
+    var pendingCameraAction by remember { mutableStateOf<String?>(null) }
+    val cameraPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) {
+            onToast("Camera permission denied")
+            return@rememberLauncherForActivityResult
+        }
+        val act = pendingCameraAction
+        pendingCameraAction = null
+        if (act == "photo") {
+            val f = File(context.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+            pendingCameraFile = f
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+            takePictureLauncher.launch(uri)
+        } else if (act == "videonote") {
+            val f = File(context.cacheDir, "vnote_${System.currentTimeMillis()}.mp4")
+            pendingVideoFile = f
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+            captureVideoLauncher.launch(uri)
+        }
+    }
+    fun launchCameraCapture(mode: String) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            if (mode == "photo") {
+                val f = File(context.cacheDir, "cam_${System.currentTimeMillis()}.jpg")
+                pendingCameraFile = f
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                takePictureLauncher.launch(uri)
+            } else {
+                val f = File(context.cacheDir, "vnote_${System.currentTimeMillis()}.mp4")
+                pendingVideoFile = f
+                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+                captureVideoLauncher.launch(uri)
+            }
+        } else {
+            pendingCameraAction = mode
+            cameraPermLauncher.launch(Manifest.permission.CAMERA)
+        }
+    }
+
+    LaunchedEffect(composerText, td, chat.chatIdLong) {
+        val m = Regex("^@([A-Za-z0-9_]{3,})\s+(.+)$").find(composerText.trim())
+        if (m != null && td != null && chat.chatIdLong != 0L) {
+            kotlinx.coroutines.delay(350)
+            inlineBotResults = TdBridgeExtras.queryInlineBot(td, m.groupValues[1], chat.chatIdLong, m.groupValues[2])
+        } else {
+            inlineBotResults = null
+        }
+    }
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
@@ -412,15 +532,102 @@ fun ChatThreadScreen(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                IconButton(
-                    onClick = onOpenProfile,
-                    modifier = Modifier.bouncyPress(0.90f)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.MoreVert,
-                        contentDescription = "Chat info",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                Box {
+                    IconButton(
+                        onClick = { showTopMenu = true },
+                        modifier = Modifier.bouncyPress(0.90f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = "More options",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Chat info & shared media") },
+                            leadingIcon = { Icon(Icons.Rounded.Info, null) },
+                            onClick = { showTopMenu = false; onOpenProfile() }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Camera photo") },
+                            leadingIcon = { Icon(Icons.Rounded.CameraAlt, null) },
+                            onClick = { showTopMenu = false; launchCameraCapture("photo") }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Record video note") },
+                            leadingIcon = { Icon(Icons.Rounded.Videocam, null) },
+                            onClick = { showTopMenu = false; launchCameraCapture("videonote") }
+                        )
+                        DropdownMenuItem(
+                            text = {
+                                val label = when (selfDestructSec) {
+                                    -1 -> "Self-destruct: View Once"
+                                    5 -> "Self-destruct: 5s"
+                                    10 -> "Self-destruct: 10s"
+                                    else -> "Self-destruct: Off"
+                                }
+                                Text(label)
+                            },
+                            leadingIcon = { Icon(Icons.Rounded.Timer, null) },
+                            onClick = {
+                                selfDestructSec = when (selfDestructSec) {
+                                    0 -> -1
+                                    -1 -> 5
+                                    5 -> 10
+                                    else -> 0
+                                }
+                                onToast(
+                                    when (selfDestructSec) {
+                                        -1 -> "Next camera photo: View Once"
+                                        5 -> "Next camera photo: 5s timer"
+                                        10 -> "Next camera photo: 10s timer"
+                                        else -> "Self-destruct timer off"
+                                    }
+                                )
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Schedule message") },
+                            leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
+                            onClick = {
+                                showTopMenu = false
+                                if (td != null && chat.chatIdLong != 0L) {
+                                    scope.launch {
+                                        scheduledMessages = TdBridgeExtras.loadScheduledMessages(td, chat.chatIdLong, tdFiles)
+                                    }
+                                }
+                                showScheduleSheet = true
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Jump to date") },
+                            leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
+                            onClick = { showTopMenu = false; showJumpDateDialog = true }
+                        )
+                        if (chat.kind == ChatKind.Group || chat.isForum) {
+                            DropdownMenuItem(
+                                text = { Text("Forum topics") },
+                                leadingIcon = { Icon(Icons.Rounded.Forum, null) },
+                                onClick = {
+                                    showTopMenu = false
+                                    if (td != null && chat.chatIdLong != 0L) {
+                                        scope.launch {
+                                            forumTopics = TdBridgeExtras.loadForumTopics(td, chat.chatIdLong)
+                                        }
+                                    }
+                                    showForumSheet = true
+                                }
+                            )
+                        }
+                        if (chat.kind == ChatKind.Group || chat.kind == ChatKind.Channel) {
+                            DropdownMenuItem(
+                                text = { Text("Admin panel & member tags") },
+                                leadingIcon = { Icon(Icons.Rounded.AdminPanelSettings, null) },
+                                onClick = { showTopMenu = false; showAdminSheet = true }
+                            )
+                        }
+                    }
                 }
             }
 
@@ -539,10 +746,30 @@ fun ChatThreadScreen(
                                     onDocumentClick = {
                                         val path = resolvedPhotoPath
                                         if (!path.isNullOrBlank() && File(path).exists()) {
-                                            openLocalFile(context, path, msg.mimeType, onToast)
+                                            if (msg.mediaKind == "video") {
+                                                videoPreview = path to (msg.fileName ?: "Video")
+                                            } else {
+                                                docPreview = Triple(path, msg.fileName ?: "Document", msg.mimeType)
+                                            }
                                         } else if (msg.mediaFileId > 0) {
                                             onDownloadFile(msg.mediaFileId)
                                             onToast("Downloading ${msg.fileName ?: msg.mediaKind ?: "file"} via TDLib…")
+                                        }
+                                    },
+                                    onInlineButtonClick = { btn ->
+                                        when {
+                                            !btn.url.isNullOrBlank() -> {
+                                                runCatching {
+                                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(btn.url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                                }
+                                            }
+                                            btn.callbackData != null && td != null && chat.chatIdLong != 0L -> {
+                                                scope.launch {
+                                                    val ans = TdBridgeExtras.clickInlineButton(td, chat.chatIdLong, msg.msgIdLong, btn.callbackData)
+                                                    if (!ans?.text.isNullOrBlank()) onToast(ans!!.text)
+                                                    else onToast("Action sent to bot")
+                                                }
+                                            }
                                         }
                                     },
                                     onSwipeReply = {
@@ -647,6 +874,28 @@ fun ChatThreadScreen(
                                     }
                                 }
 
+                                IconButton(
+                                    onClick = { showStickerSheet = true },
+                                    modifier = Modifier.size(38.dp).bouncyPress(0.90f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.SentimentSatisfiedAlt,
+                                        contentDescription = "Stickers & GIFs",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { showFormatBar = !showFormatBar },
+                                    modifier = Modifier.size(36.dp).bouncyPress(0.90f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.TextFormat,
+                                        contentDescription = "Formatting",
+                                        tint = if (showFormatBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .weight(1f)
@@ -724,7 +973,11 @@ fun ChatThreadScreen(
                                         when {
                                             isRecording -> finishVoiceRecording(send = true)
                                             hasText -> {
-                                                onSend(composerText.trim(), replyingTo)
+                                                if (onSendRichOrScheduled != null) {
+                                                    onSendRichOrScheduled(composerText.trim(), replyingTo, 0, activeTopicId)
+                                                } else {
+                                                    onSend(composerText.trim(), replyingTo)
+                                                }
                                                 replyingTo = null
                                             }
                                             else -> {
@@ -893,6 +1146,14 @@ fun ChatThreadScreen(
                                     }
                                 )
                                 ContextActionRow(
+                                    icon = Icons.AutoMirrored.Rounded.Forward,
+                                    label = "Forward",
+                                    onClick = {
+                                        forwardMsg = msg
+                                        contextMsg = null
+                                    }
+                                )
+                                ContextActionRow(
                                     icon = Icons.Rounded.ContentCopy,
                                     label = "Copy text",
                                     onClick = {
@@ -976,6 +1237,133 @@ fun ChatThreadScreen(
                 }
             }
         }
+
+        if (showStickerSheet && td != null) {
+            StickerGifSheet(
+                td = td,
+                files = tdFiles,
+                onSendSticker = { st ->
+                    scope.launch {
+                        val ok = TdBridgeExtras.sendSticker(td, chat.chatIdLong, st.fileId, st.width, st.height, st.emoji)
+                        if (!ok) onToast("Failed to send sticker")
+                    }
+                },
+                onSendAnimation = { anim ->
+                    scope.launch {
+                        val ok = TdBridgeExtras.sendAnimation(td, chat.chatIdLong, anim.fileId, anim.duration, anim.width, anim.height)
+                        if (!ok) onToast("Failed to send GIF")
+                    }
+                },
+                onInsertEmoji = { em -> onComposerChange(composerText + em) },
+                onDismiss = { showStickerSheet = false }
+            )
+        }
+
+        forwardMsg?.let { msgToFwd ->
+            ForwardChatSheet(
+                chats = allChats,
+                onSelectChat = { target ->
+                    if (td != null && target.chatIdLong != 0L && chat.chatIdLong != 0L) {
+                        scope.launch {
+                            val ok = TdBridgeExtras.forwardMessages(td, target.chatIdLong, chat.chatIdLong, longArrayOf(msgToFwd.msgIdLong))
+                            onToast(if (ok) "Forwarded to ${target.name}" else "Forward failed")
+                        }
+                    } else {
+                        onToast("Forwarded to ${target.name}")
+                    }
+                    forwardMsg = null
+                },
+                onDismiss = { forwardMsg = null }
+            )
+        }
+
+        if (showScheduleSheet) {
+            ScheduleMessageSheet(
+                scheduledMessages = scheduledMessages,
+                onScheduleAtEpoch = { epochSec ->
+                    val textToSend = composerText.trim()
+                    if (textToSend.isBlank()) {
+                        onToast("Type a message first to schedule")
+                    } else if (onSendRichOrScheduled != null) {
+                        onSendRichOrScheduled(textToSend, replyingTo, epochSec, activeTopicId)
+                        replyingTo = null
+                        onToast("Message scheduled")
+                    }
+                },
+                onDeleteScheduled = { msgId ->
+                    if (td != null && chat.chatIdLong != 0L) {
+                        scope.launch {
+                            TdBridge.deleteMessages(td, chat.chatIdLong, longArrayOf(msgId))
+                            scheduledMessages = scheduledMessages.filterNot { it.msgIdLong == msgId }
+                            onToast("Scheduled message cancelled")
+                        }
+                    }
+                },
+                onDismiss = { showScheduleSheet = false }
+            )
+        }
+
+        if (showJumpDateDialog) {
+            JumpToDateDialog(
+                onPickEpochSeconds = { epoch ->
+                    if (td != null && chat.chatIdLong != 0L) {
+                        scope.launch {
+                            val foundId = TdBridgeExtras.findMessageByDate(td, chat.chatIdLong, epoch)
+                            val idx = messages.indexOfFirst { it.msgIdLong == foundId }
+                            if (idx >= 0) {
+                                listState.animateScrollToItem(idx)
+                                onToast("Jumped to date")
+                            } else if (foundId != null) {
+                                onToast("Found message #$foundId for that date")
+                            } else {
+                                onToast("No messages found for that date")
+                            }
+                        }
+                    }
+                },
+                onDismiss = { showJumpDateDialog = false }
+            )
+        }
+
+        if (showForumSheet) {
+            ForumTopicsSheet(
+                topics = forumTopics,
+                activeTopicId = activeTopicId,
+                onSelectTopic = { tid, tname ->
+                    activeTopicId = tid
+                    activeTopicName = tname
+                },
+                onDismiss = { showForumSheet = false }
+            )
+        }
+
+        if (showAdminSheet && td != null && chat.chatIdLong != 0L) {
+            AdminPanelSheet(
+                td = td,
+                chatId = chat.chatIdLong,
+                currentTitle = chat.name,
+                onToast = onToast,
+                onDismiss = { showAdminSheet = false }
+            )
+        }
+
+        videoPreview?.let { (vPath, vTitle) ->
+            InAppVideoViewerDialog(
+                filePath = vPath,
+                title = vTitle,
+                onOpenExternal = { openLocalFile(context, vPath, "video/mp4", onToast) },
+                onDismiss = { videoPreview = null }
+            )
+        }
+
+        docPreview?.let { (dPath, dName, dMime) ->
+            InAppDocumentPreviewDialog(
+                filePath = dPath,
+                fileName = dName,
+                onOpenExternal = { openLocalFile(context, dPath, dMime, onToast) },
+                onDismiss = { docPreview = null }
+            )
+        }
     }
 }
 
@@ -995,6 +1383,7 @@ private fun SwipeableMessageRow(
     onVotePoll: (Int) -> Unit = {},
     onPhotoClick: (String) -> Unit,
     onDocumentClick: () -> Unit,
+    onInlineButtonClick: (InlineButtonItem) -> Unit = {},
     onSwipeReply: () -> Unit,
     onLongPress: () -> Unit,
     modifier: Modifier = Modifier
@@ -1418,6 +1807,38 @@ private fun SwipeableMessageRow(
                         style = TextStyle(fontSize = 10.5.sp, fontFeatureSettings = "tnum"),
                         color = contentColor.copy(alpha = 0.72f)
                     )
+                }
+            }
+        }
+
+        if (message.inlineButtons.isNotEmpty()) {
+            Column(
+                modifier = Modifier.padding(top = 4.dp).widthIn(max = 280.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                message.inlineButtons.forEach { btnRow ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        btnRow.forEach { btn ->
+                            Surface(
+                                onClick = { onInlineButtonClick(btn) },
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = btn.text,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

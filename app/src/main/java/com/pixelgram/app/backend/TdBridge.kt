@@ -121,7 +121,8 @@ object TdBridge {
             kind = kind,
             isVerified = verified,
             isTyping = typing,
-            userIdLong = userId
+            userIdLong = userId,
+            isForum = forum
         )
     }
 
@@ -187,7 +188,10 @@ object TdBridge {
             }
             is TdApi.MessageVideoNote -> {
                 mediaKind = "video"
+                mediaFileId = c.videoNote.video?.id ?: 0
+                mediaLocalPath = c.videoNote.video?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
                 mediaDurationSec = c.videoNote.duration
+                mimeType = "video/mp4"
                 "Video message (${c.videoNote.duration}s)"
             }
             is TdApi.MessageAudio -> {
@@ -209,9 +213,20 @@ object TdBridge {
                 mimeType = c.document.mimeType.ifBlank { "*/*" }
                 c.caption.text.ifBlank { c.document.fileName }
             }
-            is TdApi.MessageSticker -> "${c.sticker.emoji} Sticker"
+            is TdApi.MessageSticker -> {
+                mediaKind = "sticker"
+                mediaFileId = c.sticker.sticker?.id ?: 0
+                mediaLocalPath = c.sticker.sticker?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                "${c.sticker.emoji} Sticker"
+            }
             is TdApi.MessageAnimatedEmoji -> c.emoji
-            is TdApi.MessageAnimation -> c.caption.text.ifBlank { "GIF" }
+            is TdApi.MessageAnimation -> {
+                mediaKind = "video"
+                mediaFileId = c.animation.animation?.id ?: 0
+                mediaLocalPath = c.animation.animation?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                mimeType = c.animation.mimeType.ifBlank { "video/mp4" }
+                c.caption.text.ifBlank { "GIF" }
+            }
             is TdApi.MessageLocation -> "Location"
             is TdApi.MessageContact -> "${c.contact.firstName} ${c.contact.lastName}".trim()
             is TdApi.MessagePoll -> {
@@ -232,6 +247,15 @@ object TdBridge {
 
         val replyId = (replyTo as? TdApi.MessageReplyToMessage)?.messageId ?: 0L
         val views = interactionInfo?.viewCount ?: 0
+        val inlineButtons = (replyMarkup as? TdApi.ReplyMarkupInlineKeyboard)?.rows.orEmpty().map { row ->
+            row.orEmpty().map { btn ->
+                when (val t = btn.type) {
+                    is TdApi.InlineKeyboardButtonTypeUrl -> InlineButtonItem(btn.text.orEmpty(), url = t.url)
+                    is TdApi.InlineKeyboardButtonTypeCallback -> InlineButtonItem(btn.text.orEmpty(), callbackData = t.data)
+                    else -> InlineButtonItem(btn.text.orEmpty())
+                }
+            }
+        }
 
         return ChatMessage(
             id = id.toString(),
@@ -248,7 +272,8 @@ object TdBridge {
             viewsCount = views,
             mediaDurationSec = mediaDurationSec,
             mimeType = mimeType,
-            pollOptions = pollOptions
+            pollOptions = pollOptions,
+            inlineButtons = inlineButtons
         )
     }
 

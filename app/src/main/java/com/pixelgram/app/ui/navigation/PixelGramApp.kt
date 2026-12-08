@@ -77,8 +77,11 @@ import com.pixelgram.app.auth.AuthStep
 import com.pixelgram.app.ui.data.PixelPrefs
 import com.pixelgram.app.backend.PixelBackend
 import com.pixelgram.app.backend.TdBridge
-import com.pixelgram.app.backend.TdBridge.toChatItem
-import com.pixelgram.app.backend.TdBridge.toChatMessage
+import com.pixelgram.app.backend.TdBridgeExtras
+import com.pixelgram.app.notify.PixelNotifier
+
+.toChatItem
+.toChatMessage
 import com.pixelgram.app.td.ChatKind
 import com.pixelgram.app.td.LIST_ARCHIVE
 import com.pixelgram.app.td.LIST_MAIN
@@ -150,7 +153,11 @@ fun PixelGramApp(
     accent: PixelAccent,
     onSelectAccent: (PixelAccent) -> Unit,
     reducedMotion: Boolean = false,
-    onToggleReducedMotion: () -> Unit = {}
+    onToggleReducedMotion: () -> Unit = {},
+    pendingDeepLink: String? = null,
+    onDeepLinkConsumed: () -> Unit = {},
+    pendingNotifChatId: Long? = null,
+    onNotifChatConsumed: () -> Unit = {}
 ) {
     val authUi by backend.auth.state.collectAsState()
     if (authUi.step != AuthStep.Ready) {
@@ -310,7 +317,8 @@ fun PixelGramApp(
         if (!meUser?.username.isNullOrBlank()) append("@${meUser?.username}")
         if (!meUser?.phone.isNullOrBlank()) {
             if (isNotEmpty()) append(" · ")
-            append("+${meUser?.phone}")
+            if (prefs.hidePhoneNumber) append("+••• •••• ${meUser?.phone?.takeLast(3)}")
+            else append("+${meUser?.phone}")
         }
         if (isEmpty()) append("Connected via TDLib")
     }
@@ -322,9 +330,57 @@ fun PixelGramApp(
     }
     val savedAccounts = remember(tdState.meId, meName) { Accounts.all(context) }
     val activeAccountId = remember { Accounts.active(context) }
+    var hiddenChatIds by remember { mutableStateOf(prefs.hiddenChatIds) }
+    val visibleChats = remember(liveChats, hiddenChatIds) {
+        liveChats.filterNot { hiddenChatIds.contains(it.chatIdLong) }
+    }
+    val hiddenChats = remember(liveChats, hiddenChatIds) {
+        liveChats.filter { hiddenChatIds.contains(it.chatIdLong) }
+    }
+    var starBalance by remember { mutableStateOf(0L) }
+    LaunchedEffect(tdState.meId) {
+        if (tdState.meId != 0L) {
+            starBalance = TdBridgeExtras.loadStarBalance(backend.td, tdState.meId)
+        }
+    }
 
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.RootTabs) }
     val currentRoute = backStack.last()
+    LaunchedEffect(currentRoute) {
+        val openId = (currentRoute as? AppRoute.ChatThread)?.chat?.chatIdLong ?: 0L
+        PixelNotifier.activeChatId = openId
+        if (openId != 0L) PixelNotifier.cancelForChat(context, openId)
+    }
+    LaunchedEffect(pendingNotifChatId, liveChats.size) {
+        val cid = pendingNotifChatId ?: return@LaunchedEffect
+        val target = liveChats.firstOrNull { it.chatIdLong == cid }
+            ?: archivedChats.firstOrNull { it.chatIdLong == cid }
+        if (target != null) {
+            backStack.add(AppRoute.ChatThread(target))
+            onNotifChatConsumed()
+        }
+    }
+    LaunchedEffect(pendingDeepLink, authUi.step) {
+        val link = pendingDeepLink ?: return@LaunchedEffect
+        if (authUi.step == AuthStep.Ready) {
+            val cid = TdBridgeExtras.resolveDeepLink(backend.td, link)
+            if (cid != null) {
+                val target = liveChats.firstOrNull { it.chatIdLong == cid }
+                    ?: ChatItem(
+                        id = cid.toString(),
+                        name = "Telegram Chat",
+                        initials = "TG",
+                        avatarColor = TdBridge.avatarColorsFor(cid).first,
+                        avatarTextColor = TdBridge.avatarColorsFor(cid).second,
+                        preview = "",
+                        time = "",
+                        chatIdLong = cid
+                    )
+                backStack.add(AppRoute.ChatThread(target))
+            }
+            onDeepLinkConsumed()
+        }
+    }
     val previousRoute = if (backStack.size > 1) backStack[backStack.size - 2] else null
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { 2 })
     val chatsListState = rememberLazyListState()
@@ -473,7 +529,7 @@ fun PixelGramApp(
                     ) { page ->
                         when (page) {
                             0 -> ChatsScreen(
-                                chats = liveChats,
+                                chats = visibleChats,
                                 folders = liveFolders,
                                 archivedCount = archivedChats.size,
                                 meInitials = meInitials,
@@ -662,7 +718,29 @@ fun PixelGramApp(
                     onOpenProfile = { navigate(AppRoute.ContactProfile(liveChat)) },
                     onSearchClick = { navigate(AppRoute.Search) },
                     onBack = { popBack() },
-                    onToast = { toast(it) }
+                    onToast = { toast(it) },
+                    td = backend.td,
+                    allChats = liveChats,
+                    onSendRichOrScheduled = { text, replyTo, scheduleEpochSec, topicId ->
+                        composerText = ""
+                        scope.launch {
+                            val ok = TdBridgeExtras.sendRichTextMessage(
+                                td = backend.td,
+                                chatId = liveChat.chatIdLong,
+                                rawText = text,
+                                replyToMsgId = replyTo?.msgIdLong ?: 0L,
+                                scheduleEpochSec = scheduleEpochSec,
+                                forumTopicId = topicId
+                            )
+                            if (ok && scheduleEpochSec == 0) {
+                                val refreshed = TdBridge.loadChatHistory(backend.td, liveChat.chatIdLong, tdState.files)
+                                if (refreshed.isNotEmpty()) {
+                                    messages.clear()
+                                    messages.addAll(refreshed)
+                                }
+                            }
+                        }
+                    }
                 )
             }
 
@@ -694,7 +772,32 @@ fun PixelGramApp(
                         toast("Cleared chat history")
                         popBack()
                     },
-                    onToast = { toast(it) }
+                    onToast = { toast(it) },
+                    td = backend.td,
+                    files = tdState.files,
+                    isHiddenChat = hiddenChatIds.contains(liveChat.chatIdLong),
+                    onToggleHideChat = {
+                        val nowHidden = prefs.toggleHiddenChat(liveChat.chatIdLong)
+                        hiddenChatIds = prefs.hiddenChatIds
+                        toast(if (nowHidden) "Moved to Hidden Chats vault" else "Restored from Hidden Chats")
+                        if (nowHidden) popBack()
+                    },
+                    onStartSecretChat = {
+                        scope.launch {
+                            val secretId = TdBridgeExtras.createSecretChat(backend.td, liveChat.userIdLong)
+                            if (secretId != null) {
+                                toast("Secret Chat started")
+                                val secChat = liveChat.copy(
+                                    id = secretId.toString(),
+                                    chatIdLong = secretId,
+                                    kind = ChatKind.Secret
+                                )
+                                navigate(AppRoute.ChatThread(secChat))
+                            } else {
+                                toast("Could not start Secret Chat")
+                            }
+                        }
+                    }
                 )
             }
 
@@ -725,7 +828,37 @@ fun PixelGramApp(
                 },
                 onOpenSub = { navigate(AppRoute.SettingsSub(it)) },
                 onLogout = { TdBridge.logout(backend.td) },
-                onBack = { popBack() }
+                onBack = { popBack() },
+                onOpenSavedMessages = {
+                    scope.launch {
+                        val savedId = TdBridge.openPrivateChat(backend.td, tdState.meId)
+                        if (savedId != null) {
+                            val existing = liveChats.firstOrNull { it.chatIdLong == savedId }
+                            val chat = existing ?: ChatItem(
+                                id = savedId.toString(),
+                                name = "Saved Messages",
+                                initials = "SM",
+                                avatarColor = TdBridge.avatarColorsFor(savedId).first,
+                                avatarTextColor = TdBridge.avatarColorsFor(savedId).second,
+                                preview = "",
+                                time = "",
+                                chatIdLong = savedId,
+                                kind = ChatKind.Saved
+                            )
+                            navigate(AppRoute.ChatThread(chat))
+                        } else {
+                            toast("Could not open Saved Messages")
+                        }
+                    }
+                },
+                starBalance = starBalance,
+                isPremium = meUser?.premium ?: false,
+                hiddenChatsCount = hiddenChats.size,
+                connectionStateLabel = connectionStatus ?: "Connected",
+                onForceSync = {
+                    scope.launch { TdBridge.syncInitialChats(backend.td) }
+                },
+                onToast = { toast(it) }
             )
 
             is AppRoute.SettingsSub -> SettingsSubScreen(
@@ -771,7 +904,18 @@ fun PixelGramApp(
                 onSetNotificationScope = { k, en -> TdBridge.setNotificationScope(backend.td, k, en) },
                 onLogout = { TdBridge.logout(backend.td) },
                 onToast = { toast(it) },
-                onBack = { popBack() }
+                onBack = { popBack() },
+                td = backend.td,
+                liveFolders = tdState.folders,
+                hiddenChats = hiddenChats,
+                onOpenHiddenChat = { hc -> navigate(AppRoute.ChatThread(hc)) },
+                onUnhideChat = { cid ->
+                    prefs.toggleHiddenChat(cid)
+                    hiddenChatIds = prefs.hiddenChatIds
+                    toast("Restored chat from Hidden Chats")
+                },
+                starBalance = starBalance,
+                isPremium = meUser?.premium ?: false
             )
         }
     }
