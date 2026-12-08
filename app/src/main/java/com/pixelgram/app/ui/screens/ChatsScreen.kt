@@ -31,6 +31,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -102,10 +105,13 @@ fun ChatsScreen(
     onDeleteChats: (Set<Long>) -> Unit,
     onHideChats: (Set<Long>) -> Unit = {},
     onOpenVaultClick: () -> Unit = {},
+    sortResetEpoch: Int = 0,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier
 ) {
-    var activeFolder by remember { mutableStateOf("All") }
+    val folderTabs = remember(folders) { folders.ifEmpty { listOf("All" to 0) } }
+    val folderPagerState = rememberPagerState(initialPage = 0, pageCount = { folderTabs.size })
+    val activeFolder = folderTabs.getOrNull(folderPagerState.currentPage)?.first ?: "All"
     var selectedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
     val inSelectionMode = selectedIds.isNotEmpty()
     val haptic = LocalHapticFeedback.current
@@ -115,12 +121,6 @@ fun ChatsScreen(
     val isScrolled by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 90
-        }
-    }
-
-    val visibleChats = remember(chats, activeFolder) {
-        chats.filter { chat ->
-            activeFolder == "All" || activeFolder in chat.folders
         }
     }
 
@@ -288,140 +288,174 @@ fun ChatsScreen(
                 ),
                 color = MaterialTheme.colorScheme.surfaceContainerLowest
             ) {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 8.dp, bottom = 128.dp)
-                ) {
-                    if (archivedCount > 0) {
-                        item(key = "archived_row") {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = 52.dp)
-                                    .bouncyPress(0.98f)
-                                    .clickable(onClick = onArchivedClick)
-                                    .padding(horizontal = 20.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Archive,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(Modifier.width(16.dp))
-                                Text(
-                                    text = "Archived",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = archivedCount.toString(),
-                                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                            }
+                Column(modifier = Modifier.fillMaxSize()) {
+                    // Telegram Folder Filter Chips (synced 1:1 with HorizontalPager below)
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(folderTabs.indices.toList(), key = { folderTabs[it].first }) { idx ->
+                            val label = folderTabs[idx].first
+                            val selected = folderPagerState.currentPage == idx
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scope.launch { folderPagerState.animateScrollToPage(idx) }
+                                },
+                                label = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                ),
+                                modifier = Modifier.bouncyPress(0.94f)
+                            )
                         }
                     }
 
-                    // Telegram Folder Filter Chips
-                    item(key = "folder_chips") {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    // Horizontal swipe moves smoothly across Chat Folders; each folder freezes chat order while viewing
+                    HorizontalPager(
+                        state = folderPagerState,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) { pageIndex ->
+                        val pageFolder = folderTabs.getOrNull(pageIndex)?.first ?: "All"
+                        val pageListState = if (pageIndex == 0) listState else rememberLazyListState()
+                        val liveFolderChats = remember(chats, pageFolder) {
+                            chats.filter { chat -> pageFolder == "All" || pageFolder in chat.folders }
+                        }
+                        // Keep chat order stable while on this folder; re-sort only on folder switch or returning from another screen
+                        var frozenOrder by remember(pageFolder, sortResetEpoch) {
+                            mutableStateOf<List<Long>>(emptyList())
+                        }
+                        if (frozenOrder.isEmpty() && liveFolderChats.isNotEmpty()) {
+                            frozenOrder = liveFolderChats.map { it.chatIdLong }
+                        }
+                        val stableChats = remember(liveFolderChats, frozenOrder) {
+                            if (frozenOrder.isEmpty()) {
+                                liveFolderChats
+                            } else {
+                                val byId = liveFolderChats.associateBy { it.chatIdLong }
+                                val ordered = frozenOrder.mapNotNull { byId[it] }
+                                val seen = frozenOrder.toHashSet()
+                                val extras = liveFolderChats.filter { it.chatIdLong !in seen }
+                                ordered + extras
+                            }
+                        }
+
+                        LazyColumn(
+                            state = pageListState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .navigationBarsPadding(),
+                            contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp)
                         ) {
-                            items(folders, key = { it.first }) { (label, _) ->
-                                val selected = activeFolder == label
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                        activeFolder = label
-                                    },
-                                    label = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium) },
-                                    shape = RoundedCornerShape(12.dp),
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                    ),
-                                    modifier = Modifier.bouncyPress(0.94f)
-                                )
-                            }
-                        }
-                    }
-
-                    if (visibleChats.isEmpty()) {
-                        item(key = "empty_chats") {
-                            Surface(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 24.dp),
-                                shape = RoundedCornerShape(PixelRadii.GroupedOuter),
-                                color = MaterialTheme.colorScheme.surfaceContainerLow
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Surface(
-                                        modifier = Modifier.size(56.dp),
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer
+                            if (pageIndex == 0 && archivedCount > 0) {
+                                item(key = "archived_row") {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp)
+                                            .bouncyPress(0.98f)
+                                            .clickable(onClick = onArchivedClick)
+                                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.ChatBubbleOutline,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onPrimaryContainer
-                                            )
-                                        }
-                                    }
-                                    Text(
-                                        text = if (activeFolder == "All") "Syncing your Telegram chats…" else "No chats in $activeFolder",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
-                                    Text(
-                                        text = connectionStatus ?: "Chats from TDLib will appear here automatically.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    if (activeFolder == "All") {
-                                        Spacer(Modifier.height(4.dp))
-                                        FilledTonalButton(
-                                            onClick = onSyncClick,
-                                            modifier = Modifier.bouncyPress(0.95f)
-                                        ) {
-                                            Text("Sync chats now")
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Archive,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.width(16.dp))
+                                        Text(
+                                            text = "Archived",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Text(
+                                            text = archivedCount.toString(),
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        items(visibleChats, key = { it.id }) { chat ->
-                            val isSelected = chat.chatIdLong in selectedIds
-                            ChatRowItem(
-                                chat = chat,
-                                isSelected = isSelected,
-                                onClick = {
-                                    if (inSelectionMode) {
-                                        selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
-                                    } else {
-                                        onChatClick(chat)
+
+                            if (stableChats.isEmpty()) {
+                                item(key = "empty_chats_$pageFolder") {
+                                    Surface(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                                        shape = RoundedCornerShape(PixelRadii.GroupedOuter),
+                                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                                    ) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(24.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Surface(
+                                                modifier = Modifier.size(56.dp),
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.primaryContainer
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.ChatBubbleOutline,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                                                    )
+                                                }
+                                            }
+                                            Text(
+                                                text = if (pageFolder == "All") "Syncing your Telegram chats…" else "No chats in $pageFolder",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            Text(
+                                                text = connectionStatus ?: "Chats from TDLib will appear here automatically.",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            if (pageFolder == "All") {
+                                                Spacer(Modifier.height(4.dp))
+                                                FilledTonalButton(
+                                                    onClick = onSyncClick,
+                                                    modifier = Modifier.bouncyPress(0.95f)
+                                                ) {
+                                                    Text("Sync chats now")
+                                                }
+                                            }
+                                        }
                                     }
-                                },
-                                onLongClick = {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
-                                },
-                                modifier = Modifier.animateItem()
-                            )
+                                }
+                            } else {
+                                items(stableChats, key = { it.id }) { chat ->
+                                    val isSelected = chat.chatIdLong in selectedIds
+                                    ChatRowItem(
+                                        chat = chat,
+                                        isSelected = isSelected,
+                                        onClick = {
+                                            if (inSelectionMode) {
+                                                selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
+                                            } else {
+                                                onChatClick(chat)
+                                            }
+                                        },
+                                        onLongClick = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selectedIds = if (isSelected) selectedIds - chat.chatIdLong else selectedIds + chat.chatIdLong
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -437,7 +471,7 @@ fun ChatsScreen(
                 scaleOut(MaterialTheme.motionScheme.fastSpatialSpec(), targetScale = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 96.dp)
+                .padding(end = 20.dp, bottom = 28.dp)
         ) {
             Surface(
                 modifier = Modifier

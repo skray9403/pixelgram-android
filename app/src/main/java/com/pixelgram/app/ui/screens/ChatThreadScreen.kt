@@ -142,6 +142,7 @@ import com.pixelgram.app.backend.ForumTopicItem
 import com.pixelgram.app.backend.InlineBotResultsItem
 import com.pixelgram.app.backend.InlineButtonItem
 import com.pixelgram.app.backend.TdBridge
+import com.pixelgram.app.backend.MediaSanitizer
 import com.pixelgram.app.backend.TdBridgeExtras
 import com.pixelgram.app.td.TdClient
 import com.pixelgram.app.ui.components.AdminPanelSheet
@@ -225,6 +226,14 @@ fun ChatThreadScreen(
     var showAdminSheet by remember { mutableStateOf(false) }
     var showFormatBar by remember { mutableStateOf(false) }
     var selfDestructSec by remember { mutableIntStateOf(0) }
+    var chatAutoDeleteSec by remember(chat.chatIdLong) { mutableIntStateOf(0) }
+    var showTimerDialog by remember { mutableStateOf(false) }
+    var inspectedSender by remember { mutableStateOf<ChatMessage?>(null) }
+    LaunchedEffect(chat.chatIdLong, td) {
+        if (td != null && chat.chatIdLong != 0L) {
+            chatAutoDeleteSec = TdBridgeExtras.getChatAutoDeleteTimer(td, chat.chatIdLong)
+        }
+    }
     var inlineBotResults by remember { mutableStateOf<InlineBotResultsItem?>(null) }
     var videoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var docPreview by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
@@ -236,7 +245,10 @@ fun ChatThreadScreen(
         val file = pendingCameraFile
         if (ok && file != null && file.exists() && td != null && chat.chatIdLong != 0L) {
             scope.launch {
-                val sent = TdBridgeExtras.sendPhotoWithSelfDestruct(td, chat.chatIdLong, file.absolutePath, "", selfDestructSec)
+                val cleanPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    MediaSanitizer.sanitizeImageFile(context, file.absolutePath)
+                }
+                val sent = TdBridgeExtras.sendPhotoWithSelfDestruct(td, chat.chatIdLong, cleanPath, "", selfDestructSec)
                 onToast(if (sent) (if (selfDestructSec != 0) "Self-destruct photo sent" else "Photo sent") else "Failed to send photo")
                 selfDestructSec = 0
             }
@@ -523,6 +535,20 @@ fun ChatThreadScreen(
                 }
 
                 IconButton(
+                    onClick = { showTimerDialog = true },
+                    modifier = Modifier.bouncyPress(0.90f)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Timer,
+                        contentDescription = "Disappearing & media timers",
+                        tint = if (chatAutoDeleteSec > 0 || selfDestructSec != 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+                }
+                IconButton(
                     onClick = onSearchClick,
                     modifier = Modifier.bouncyPress(0.90f)
                 ) {
@@ -714,7 +740,7 @@ fun ChatThreadScreen(
 
                                 // Automatically trigger TDLib download for inline photo thumbnails
                                 LaunchedEffect(msg.mediaKind, msg.mediaFileId, resolvedPhotoPath) {
-                                    if (msg.mediaKind == "photo" && msg.mediaFileId > 0 && resolvedPhotoPath.isNullOrBlank()) {
+                                    if ((msg.mediaKind == "photo" || msg.mediaKind == "sticker") && msg.mediaFileId > 0 && resolvedPhotoPath.isNullOrBlank()) {
                                         onDownloadFile(msg.mediaFileId)
                                     }
                                 }
@@ -723,6 +749,8 @@ fun ChatThreadScreen(
                                     message = msg,
                                     quotedMessage = quotedMsg,
                                     chatTitle = chat.name,
+                                    isGroupChat = chat.kind == ChatKind.Group || chat.kind == ChatKind.Channel || chat.isForum,
+                                    onSenderClick = { inspectedSender = it },
                                     resolvedMediaPath = resolvedPhotoPath,
                                     clusteredTop = clusteredTop,
                                     clusteredBottom = clusteredBottom,
@@ -1238,6 +1266,119 @@ fun ChatThreadScreen(
             }
         }
 
+        if (showTimerDialog) {
+            val autoDeleteOptions = listOf(
+                0 to "Off",
+                60 to "1 minute",
+                3600 to "1 hour",
+                86400 to "24 hours",
+                604800 to "7 days",
+                2592000 to "30 days"
+            )
+            val selfDestructOptions = listOf(
+                0 to "Off",
+                -1 to "View once",
+                5 to "5s",
+                15 to "15s",
+                30 to "30s",
+                60 to "60s"
+            )
+            AlertDialog(
+                onDismissRequest = { showTimerDialog = false },
+                icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+                title = { Text("Message & Media Timers") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            "Chat Auto-Delete (new messages)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            autoDeleteOptions.chunked(3).forEach { rowOpts ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowOpts.forEach { (sec, label) ->
+                                        FilterChip(
+                                            selected = chatAutoDeleteSec == sec,
+                                            onClick = {
+                                                if (td != null && chat.chatIdLong != 0L) {
+                                                    scope.launch {
+                                                        val ok = TdBridgeExtras.setChatAutoDeleteTimer(td, chat.chatIdLong, sec)
+                                                        if (ok) {
+                                                            chatAutoDeleteSec = sec
+                                                            onToast(if (sec == 0) "Auto-delete turned off" else "Auto-delete set to $label")
+                                                        } else {
+                                                            onToast("Could not update chat timer")
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text(
+                            "Next Photo Self-Destruct",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            selfDestructOptions.chunked(3).forEach { rowOpts ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    rowOpts.forEach { (sec, label) ->
+                                        FilterChip(
+                                            selected = selfDestructSec == sec,
+                                            onClick = {
+                                                selfDestructSec = sec
+                                                onToast(if (sec == 0) "Self-destruct media off" else "Next photo timer: $label")
+                                            },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showTimerDialog = false }) { Text("Done") }
+                }
+            )
+        }
+
+        inspectedSender?.let { sm ->
+            AlertDialog(
+                onDismissRequest = { inspectedSender = null },
+                title = { Text(sm.senderName) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (sm.senderUsername.isNotBlank()) {
+                            Text("Username: @${sm.senderUsername}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        if (sm.senderUserId != 0L) {
+                            Text("User ID: ${sm.senderUserId}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                        Text("Sent at: ${sm.time}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val copyText = if (sm.senderUsername.isNotBlank()) "@${sm.senderUsername}" else sm.senderUserId.toString()
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
+                        onToast("Copied $copyText")
+                        inspectedSender = null
+                    }) {
+                        Text("Copy ID")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { inspectedSender = null }) { Text("Close") }
+                }
+            )
+        }
+
         if (showStickerSheet && td != null) {
             StickerGifSheet(
                 td = td,
@@ -1373,6 +1514,8 @@ private fun SwipeableMessageRow(
     message: ChatMessage,
     quotedMessage: ChatMessage?,
     chatTitle: String,
+    isGroupChat: Boolean = false,
+    onSenderClick: (ChatMessage) -> Unit = {},
     resolvedMediaPath: String?,
     clusteredTop: Boolean,
     clusteredBottom: Boolean,
@@ -1477,6 +1620,43 @@ private fun SwipeableMessageRow(
             contentColor = contentColor
         ) {
             Column(modifier = Modifier.padding(horizontal = 15.dp, vertical = 10.dp)) {
+                // Sender Name & Details in Group / Channel chats
+                if (isGroupChat && !message.isOutgoing && message.senderName.isNotBlank()) {
+                    val senderAccent = remember(message.senderUserId, message.senderName) {
+                        val palette = listOf(
+                            Color(0xFF2E7D32), Color(0xFF1565C0), Color(0xFFC62828),
+                            Color(0xFF6A1B9A), Color(0xFF00838F), Color(0xFFEF6C00)
+                        )
+                        val hash = (if (message.senderUserId != 0L) message.senderUserId else message.senderName.hashCode().toLong())
+                        palette[(kotlin.math.abs(hash) % palette.size).toInt()]
+                    }
+                    Row(
+                        modifier = Modifier
+                            .padding(bottom = 4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onSenderClick(message) },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = message.senderName,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = senderAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (message.senderUsername.isNotBlank()) {
+                            Text(
+                                text = "@${message.senderUsername}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = contentColor.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
                 // Quoted Reply Block
                 if (message.replyToMsgId != 0L) {
                     Surface(
@@ -1505,6 +1685,39 @@ private fun SwipeableMessageRow(
                                 color = contentColor.copy(alpha = 0.82f),
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                // Inline Sticker Renderer (WebP / Thumbnail bitmap)
+                if (message.mediaKind == "sticker") {
+                    val stickerBmp = remember(resolvedMediaPath) {
+                        resolvedMediaPath?.takeIf { it.isNotBlank() }?.let { p ->
+                            val f = File(p)
+                            if (f.exists()) runCatching { BitmapFactory.decodeFile(p)?.asImageBitmap() }.getOrNull() else null
+                        }
+                    }
+                    if (stickerBmp != null) {
+                        Image(
+                            bitmap = stickerBmp,
+                            contentDescription = message.text,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(168.dp)
+                                .padding(bottom = 2.dp)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(110.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(contentColor.copy(alpha = 0.08f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = message.text.ifBlank { "🎭" },
+                                fontSize = 44.sp
                             )
                         }
                     }
@@ -1771,7 +1984,8 @@ private fun SwipeableMessageRow(
 
                 val hideDuplicatePhotoLabel = message.mediaKind == "photo" && message.text == "Photo"
                 val hideDuplicateDocLabel = message.mediaKind == "document" && message.text == message.fileName
-                if (!hideDuplicatePhotoLabel && !hideDuplicateDocLabel) {
+                val hideStickerLabel = message.mediaKind == "sticker"
+                if (!hideDuplicatePhotoLabel && !hideDuplicateDocLabel && !hideStickerLabel) {
                     Text(
                         text = linkifiedText,
                         style = TextStyle(

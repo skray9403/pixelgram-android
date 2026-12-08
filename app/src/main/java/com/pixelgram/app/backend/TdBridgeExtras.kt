@@ -532,4 +532,50 @@ object TdBridgeExtras {
             else -> null
         }
     }.getOrNull()
+
+    suspend fun sendMediaAlbum(
+        td: TdClient,
+        chatId: Long,
+        items: List<Pair<String, Boolean>>, // (localPath, isVideo)
+        caption: String = "",
+        selfDestructSec: Int = 0
+    ): Boolean = runCatching {
+        if (items.isEmpty()) return@runCatching false
+        if (items.size == 1) {
+            val (path, isVideo) = items.first()
+            return@runCatching if (isVideo) {
+                sendVideoMessage(td, chatId, path, caption)
+            } else {
+                sendPhotoWithSelfDestruct(td, chatId, path, caption, selfDestructSec)
+            }
+        }
+        items.chunked(10).forEachIndexed { chunkIdx, chunk ->
+            val contents = chunk.mapIndexed { idx, (path, isVideo) ->
+                val cap = if (chunkIdx == 0 && idx == 0 && caption.isNotBlank()) parseRichText(caption) else null
+                if (isVideo) {
+                    TdApi.InputMessageVideo().apply {
+                        video = TdApi.InputFileLocal(path)
+                        this.caption = cap
+                        supportsStreaming = true
+                    }
+                } else {
+                    TdApi.InputMessagePhoto().apply {
+                        photo = TdApi.InputFileLocal(path)
+                        this.caption = cap
+                    }
+                }
+            }.toTypedArray<TdApi.InputMessageContent>()
+            td.send(TdApi.SendMessageAlbum(chatId, null, null, null, contents))
+        }
+        true
+    }.getOrDefault(false)
+
+    suspend fun setChatAutoDeleteTimer(td: TdClient, chatId: Long, seconds: Int): Boolean = runCatching {
+        td.send(TdApi.SetChatMessageAutoDeleteTime(chatId, seconds))
+        true
+    }.getOrDefault(false)
+
+    suspend fun getChatAutoDeleteTimer(td: TdClient, chatId: Long): Int = runCatching {
+        td.send(TdApi.GetChat(chatId)).messageAutoDeleteTime
+    }.getOrDefault(0)
 }

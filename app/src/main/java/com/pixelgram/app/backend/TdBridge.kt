@@ -149,7 +149,11 @@ object TdBridge {
         )
     }
 
-    fun TdApi.Message.toChatMessage(files: Map<Int, String> = emptyMap()): ChatMessage {
+    fun TdApi.Message.toChatMessage(
+        files: Map<Int, String> = emptyMap(),
+        users: Map<Long, UserInfo> = emptyMap(),
+        chats: Map<Long, ChatRow> = emptyMap()
+    ): ChatMessage {
         var mediaKind: String? = null
         var mediaFileId = 0
         var mediaLocalPath: String? = null
@@ -215,9 +219,15 @@ object TdBridge {
             }
             is TdApi.MessageSticker -> {
                 mediaKind = "sticker"
-                mediaFileId = c.sticker.sticker?.id ?: 0
-                mediaLocalPath = c.sticker.sticker?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
-                "${c.sticker.emoji} Sticker"
+                val isWebp = c.sticker.format is TdApi.StickerFormatWebp
+                val chosenFile = if (isWebp) {
+                    c.sticker.sticker ?: c.sticker.thumbnail?.file
+                } else {
+                    c.sticker.thumbnail?.file ?: c.sticker.sticker
+                }
+                mediaFileId = chosenFile?.id ?: 0
+                mediaLocalPath = chosenFile?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                c.sticker.emoji.ifBlank { "Sticker" }
             }
             is TdApi.MessageAnimatedEmoji -> c.emoji
             is TdApi.MessageAnimation -> {
@@ -257,12 +267,40 @@ object TdBridge {
             }
         }
 
+        var resolvedSenderName = ""
+        var resolvedSenderUserId = 0L
+        var resolvedSenderUsername = ""
+        var resolvedSenderPhoto: String? = null
+        when (val sid = senderId) {
+            is TdApi.MessageSenderUser -> {
+                resolvedSenderUserId = sid.userId
+                val u = users[sid.userId]
+                if (u != null) {
+                    resolvedSenderName = "${u.firstName} ${u.lastName}".trim()
+                        .ifBlank { u.username?.let { "@$it" } ?: "User #${sid.userId}" }
+                    resolvedSenderUsername = u.username.orEmpty()
+                    resolvedSenderPhoto = u.localPhoto?.takeIf { it.isNotBlank() } ?: files[u.photoFileId]
+                } else {
+                    resolvedSenderName = "User #${sid.userId}"
+                }
+            }
+            is TdApi.MessageSenderChat -> {
+                val ch = chats[sid.chatId]
+                resolvedSenderName = ch?.title ?: "Chat #${sid.chatId}"
+                resolvedSenderPhoto = ch?.photoPath?.takeIf { it.isNotBlank() } ?: files[ch?.photoFileId ?: 0]
+            }
+        }
+
         return ChatMessage(
             id = id.toString(),
             isOutgoing = isOutgoing,
             text = body,
             time = formatTime(date),
             msgIdLong = id,
+            senderName = resolvedSenderName,
+            senderUserId = resolvedSenderUserId,
+            senderUsername = resolvedSenderUsername,
+            senderPhotoPath = resolvedSenderPhoto,
             replyToMsgId = replyId,
             mediaKind = mediaKind,
             mediaFileId = mediaFileId,
@@ -281,14 +319,16 @@ object TdBridge {
         td: TdClient,
         chatId: Long,
         files: Map<Int, String> = emptyMap(),
-        limit: Int = 50
+        limit: Int = 50,
+        users: Map<Long, UserInfo> = emptyMap(),
+        chats: Map<Long, ChatRow> = emptyMap()
     ): List<ChatMessage> {
         val result = runCatching {
             td.send(TdApi.GetChatHistory(chatId, 0L, 0, limit, false))
         }.getOrNull() ?: return emptyList()
         return result.messages.orEmpty()
             .sortedBy { it.date * 1_000_000L + (it.id and 0xFFFFF) }
-            .map { it.toChatMessage(files) }
+            .map { it.toChatMessage(files, users, chats) }
     }
 
     suspend fun sendTextMessage(
@@ -651,13 +691,26 @@ object TdBridge {
     }
 
     private fun ruleLabel(rules: TdApi.UserPrivacySettingRules?): String {
-        val first = rules?.rules?.firstOrNull() ?: return "Everybody"
-        return when (first) {
-            is TdApi.UserPrivacySettingRuleAllowAll -> "Everybody"
-            is TdApi.UserPrivacySettingRuleAllowContacts -> "My Contacts"
-            else -> "Nobody"
+        val list = rules?.rules.orEmpty()
+        return when {
+            list.any { it is TdApi.UserPrivacySettingRuleAllowAll } -> "Everybody"
+            list.any { it is TdApi.UserPrivacySettingRuleAllowContacts } -> "My Contacts"
+            list.any { it is TdApi.UserPrivacySettingRuleRestrictAll } -> "Nobody"
+            else -> "Everybody"
         }
     }
+
+    private fun allowedUsersOf(rules: TdApi.UserPrivacySettingRules?): Set<Long> =
+        rules?.rules.orEmpty()
+            .filterIsInstance<TdApi.UserPrivacySettingRuleAllowUsers>()
+            .flatMap { it.userIds.toList() }
+            .toSet()
+
+    private fun restrictedUsersOf(rules: TdApi.UserPrivacySettingRules?): Set<Long> =
+        rules?.rules.orEmpty()
+            .filterIsInstance<TdApi.UserPrivacySettingRuleRestrictUsers>()
+            .flatMap { it.userIds.toList() }
+            .toSet()
 
     private fun settingForKey(key: String): TdApi.UserPrivacySetting = when (key) {
         "phone" -> TdApi.UserPrivacySettingShowPhoneNumber()
@@ -675,18 +728,43 @@ object TdBridge {
             phoneNumber = ruleLabel(phone),
             lastSeen = ruleLabel(status),
             profilePhotos = ruleLabel(photo),
-            calls = ruleLabel(calls)
+            calls = ruleLabel(calls),
+            allowUsers = mapOf(
+                "phone" to allowedUsersOf(phone),
+                "status" to allowedUsersOf(status),
+                "photo" to allowedUsersOf(photo),
+                "calls" to allowedUsersOf(calls)
+            ),
+            restrictUsers = mapOf(
+                "phone" to restrictedUsersOf(phone),
+                "status" to restrictedUsersOf(status),
+                "photo" to restrictedUsersOf(photo),
+                "calls" to restrictedUsersOf(calls)
+            )
         )
     }
 
-    suspend fun setPrivacyRule(td: TdClient, key: String, level: String): Boolean {
-        val rule: TdApi.UserPrivacySettingRule = when (level) {
+    suspend fun setPrivacyRule(
+        td: TdClient,
+        key: String,
+        level: String,
+        allowUserIds: Set<Long> = emptySet(),
+        restrictUserIds: Set<Long> = emptySet()
+    ): Boolean {
+        val ruleList = mutableListOf<TdApi.UserPrivacySettingRule>()
+        if (allowUserIds.isNotEmpty()) {
+            ruleList += TdApi.UserPrivacySettingRuleAllowUsers(allowUserIds.toLongArray())
+        }
+        if (restrictUserIds.isNotEmpty()) {
+            ruleList += TdApi.UserPrivacySettingRuleRestrictUsers(restrictUserIds.toLongArray())
+        }
+        ruleList += when (level) {
             "Everybody" -> TdApi.UserPrivacySettingRuleAllowAll()
             "My Contacts" -> TdApi.UserPrivacySettingRuleAllowContacts()
             else -> TdApi.UserPrivacySettingRuleRestrictAll()
         }
         return runCatching {
-            td.send(TdApi.SetUserPrivacySettingRules(settingForKey(key), TdApi.UserPrivacySettingRules(arrayOf(rule))))
+            td.send(TdApi.SetUserPrivacySettingRules(settingForKey(key), TdApi.UserPrivacySettingRules(ruleList.toTypedArray())))
             true
         }.getOrDefault(false)
     }

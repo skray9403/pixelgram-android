@@ -79,7 +79,10 @@ import com.pixelgram.app.backend.PixelBackend
 import com.pixelgram.app.backend.TdBridge
 import com.pixelgram.app.backend.TdBridge.toChatItem
 import com.pixelgram.app.backend.TdBridge.toChatMessage
+import androidx.fragment.app.FragmentActivity
+import com.pixelgram.app.backend.MediaSanitizer
 import com.pixelgram.app.backend.TdBridgeExtras
+import com.pixelgram.app.security.VaultBiometric
 import com.pixelgram.app.notify.PixelNotifier
 import com.pixelgram.app.td.ChatKind
 import com.pixelgram.app.td.LIST_ARCHIVE
@@ -120,6 +123,7 @@ sealed class AppRoute {
     data object Search : AppRoute()
     data object Archived : AppRoute()
     data object SecretVault : AppRoute()
+    data object Contacts : AppRoute()
     data class ChatThread(val chat: ChatItem) : AppRoute()
     data class ContactProfile(val chat: ChatItem) : AppRoute()
     data object SettingsHub : AppRoute()
@@ -370,7 +374,14 @@ fun PixelGramApp(
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
+    var chatsSortEpoch by remember { mutableIntStateOf(0) }
+    var wasOnRootTabs by remember { mutableStateOf(true) }
     LaunchedEffect(backStack.size, currentRoute) {
+        val onRoot = currentRoute == AppRoute.RootTabs
+        if (!onRoot && wasOnRootTabs) {
+            chatsSortEpoch += 1
+        }
+        wasOnRootTabs = onRoot
         if (vaultUnlocked && backStack.none { it == AppRoute.SecretVault }) {
             vaultUnlocked = false
         }
@@ -431,46 +442,66 @@ fun PixelGramApp(
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val activeChatId = (currentRoute as? AppRoute.ChatThread)?.chat?.chatIdLong ?: 0L
 
-    // Real Android Photo & File Pickers wired to TDLib SendMessage
+    // Real Android Multi-Media & Multi-File Pickers with full EXIF/metadata stripping
     val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null && activeChatId != 0L) {
+        contract = ActivityResultContracts.PickMultipleVisualMedia(10)
+    ) { uris ->
+        if (uris.isNotEmpty() && activeChatId != 0L) {
+            val cap = composerText.trim()
+            composerText = ""
             scope.launch {
-                val localPath = withContext(Dispatchers.IO) {
-                    copyUriToCacheFile(context, uri, "photo.jpg")
-                }
-                if (localPath != null) {
-                    val sent = TdBridge.sendPhotoMessage(backend.td, activeChatId, localPath, composerText.trim())
-                    composerText = ""
-                    if (sent != null && messages.none { it.msgIdLong == sent.msgIdLong }) {
-                        messages.add(sent)
+                toast(if (uris.size == 1) "Stripping metadata & sending…" else "Stripping metadata & sending ${uris.size} items…")
+                val cleaned = withContext(Dispatchers.IO) {
+                    uris.mapNotNull { u ->
+                        val mime = context.contentResolver.getType(u).orEmpty()
+                        val isVideo = mime.startsWith("video/")
+                        val cleanPath = if (isVideo) {
+                            MediaSanitizer.copyCleanMediaUri(context, u, "mp4")
+                        } else {
+                            MediaSanitizer.sanitizeImageUri(context, u)
+                        }
+                        cleanPath?.let { it to isVideo }
                     }
-                    toast("Sending photo…")
+                }
+                if (cleaned.isNotEmpty()) {
+                    val ok = TdBridgeExtras.sendMediaAlbum(backend.td, activeChatId, cleaned, cap)
+                    if (!ok) toast("Failed to send media")
                 } else {
-                    toast("Could not read selected photo")
+                    toast("Could not process selected media")
                 }
             }
         }
     }
 
     val documentPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null && activeChatId != 0L) {
+        contract = ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (uris.isNotEmpty() && activeChatId != 0L) {
+            val cap = composerText.trim()
+            composerText = ""
             scope.launch {
-                val localPath = withContext(Dispatchers.IO) {
-                    copyUriToCacheFile(context, uri, "attachment.bin")
-                }
-                if (localPath != null) {
-                    val sent = TdBridge.sendDocumentMessage(backend.td, activeChatId, localPath, composerText.trim())
-                    composerText = ""
-                    if (sent != null && messages.none { it.msgIdLong == sent.msgIdLong }) {
-                        messages.add(sent)
+                toast(if (uris.size == 1) "Stripping metadata & sending file…" else "Sending ${uris.size} files…")
+                uris.forEachIndexed { idx, u ->
+                    val mime = context.contentResolver.getType(u).orEmpty()
+                    val cleanPath = withContext(Dispatchers.IO) {
+                        if (mime.startsWith("image/")) {
+                            MediaSanitizer.sanitizeImageUri(context, u)
+                        } else {
+                            val ext = mime.substringAfter("/", "bin").substringBefore(";")
+                            MediaSanitizer.copyCleanMediaUri(context, u, ext)
+                        }
                     }
-                    toast("Sending file…")
-                } else {
-                    toast("Could not read selected file")
+                    if (cleanPath != null) {
+                        val sent = TdBridge.sendDocumentMessage(
+                            backend.td,
+                            activeChatId,
+                            cleanPath,
+                            if (idx == 0) cap else ""
+                        )
+                        if (sent != null && messages.none { it.msgIdLong == sent.msgIdLong }) {
+                            messages.add(sent)
+                        }
+                    }
                 }
             }
         }
@@ -487,8 +518,6 @@ fun PixelGramApp(
         if (backStack.size > 1) {
             isForwardNav = false
             backStack.removeAt(backStack.lastIndex)
-        } else if (pagerState.currentPage != 0) {
-            scope.launch { pagerState.animateScrollToPage(0) }
         }
     }
 
@@ -507,17 +536,17 @@ fun PixelGramApp(
         messages.clear()
         composerText = ""
         if (activeChatId != 0L) {
-            messages.addAll(TdBridge.loadChatHistory(backend.td, activeChatId, tdState.files))
+            messages.addAll(TdBridge.loadChatHistory(backend.td, activeChatId, tdState.files, users = tdState.users, chats = tdState.allChats.associateBy { it.id }))
             backend.td.updates.collect { upd ->
                 when (upd) {
                     is TdApi.UpdateNewMessage -> if (upd.message.chatId == activeChatId) {
-                        val mapped = upd.message.toChatMessage(tdState.files)
+                        val mapped = upd.message.toChatMessage(tdState.files, tdState.users, tdState.allChats.associateBy { it.id })
                         if (messages.none { it.msgIdLong == mapped.msgIdLong }) {
                             messages.add(mapped)
                         }
                     }
                     is TdApi.UpdateMessageSendSucceeded -> if (upd.message.chatId == activeChatId) {
-                        val mapped = upd.message.toChatMessage(tdState.files)
+                        val mapped = upd.message.toChatMessage(tdState.files, tdState.users, tdState.allChats.associateBy { it.id })
                         val idx = messages.indexOfFirst { it.msgIdLong == upd.oldMessageId }
                         if (idx >= 0) {
                             messages[idx] = mapped
@@ -534,7 +563,7 @@ fun PixelGramApp(
         }
     }
 
-    PredictiveBackHandler(enabled = backStack.size > 1 || pagerState.currentPage != 0) { progressFlow ->
+    PredictiveBackHandler(enabled = backStack.size > 1) { progressFlow ->
         try {
             progressFlow.collect { event ->
                 predictiveProgress = event.progress.coerceIn(0f, 1f)
@@ -550,14 +579,7 @@ fun PixelGramApp(
     @Composable
     fun RenderRoute(route: AppRoute) {
         when (route) {
-            AppRoute.RootTabs -> {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        when (page) {
-                            0 -> ChatsScreen(
+            AppRoute.RootTabs -> ChatsScreen(
                                 chats = visibleChats,
                                 folders = liveFolders,
                                 archivedCount = visibleArchivedChats.size,
@@ -600,94 +622,88 @@ fun PixelGramApp(
                                     pendingVaultChat = null
                                     if (vaultUnlocked) {
                                         navigate(AppRoute.SecretVault)
+                                    } else if (prefs.vaultPin.isNotEmpty() && context is FragmentActivity && VaultBiometric.canAuthenticate(context)) {
+                                        VaultBiometric.authenticate(
+                                            activity = context,
+                                            onSuccess = {
+                                                vaultUnlocked = true
+                                                navigate(AppRoute.SecretVault)
+                                            },
+                                            onFallbackPin = { showVaultPinDialog = true },
+                                            onError = { showVaultPinDialog = true }
+                                        )
                                     } else {
                                         showVaultPinDialog = true
                                     }
                                 },
+                                sortResetEpoch = chatsSortEpoch,
                                 listState = chatsListState
                             )
 
-                            else -> ContactsScreen(
-                                contacts = liveContacts,
-                                meInitials = meInitials,
-                                mePhotoPath = mePhotoPath,
-                                onSelectContact = { ct ->
-                                    scope.launch {
-                                        val existing = liveChats.firstOrNull { it.userIdLong == ct.userIdLong && it.userIdLong != 0L }
-                                        if (existing != null) {
-                                            if (hiddenChatIds.contains(existing.chatIdLong) && !vaultUnlocked) {
-                                                pendingVaultChat = existing
-                                                showVaultPinDialog = true
-                                            } else {
-                                                navigate(AppRoute.ChatThread(existing))
-                                            }
-                                        } else {
-                                            val chatId = TdBridge.openPrivateChat(backend.td, ct.userIdLong)
-                                            if (chatId != null) {
-                                                val item = liveChats.firstOrNull { it.chatIdLong == chatId } ?: ChatItem(
-                                                    id = chatId.toString(),
-                                                    name = ct.name,
-                                                    initials = ct.initials,
-                                                    avatarColor = ct.avatarColor,
-                                                    avatarTextColor = ct.avatarTextColor,
-                                                    preview = "",
-                                                    time = "",
-                                                    isOnline = ct.isOnline,
-                                                    photoPath = ct.photoPath,
-                                                    chatIdLong = chatId,
-                                                    userIdLong = ct.userIdLong
-                                                )
-                                                navigate(AppRoute.ChatThread(item))
-                                            } else {
-                                                toast("Could not open chat with ${ct.name}")
-                                            }
-                                        }
-                                    }
-                                },
-                                onSearchClick = { navigate(AppRoute.Search) },
-                                onSettingsClick = { navigate(AppRoute.SettingsHub) },
-                                onRefreshClick = {
-                                    scope.launch {
-                                        TdBridge.syncInitialChats(backend.td)
-                                        liveContacts = TdBridge.loadContacts(backend.td, tdState.users, tdState.files)
-                                        toast("Contacts synced")
-                                    }
-                                },
-                                listState = contactsListState
-                            )
-                        }
-                    }
 
-                    val isDockCompact by remember(compactDockEnabled, pagerState.currentPage) {
-                        derivedStateOf {
-                            compactDockEnabled && (
-                                if (pagerState.currentPage == 0) {
-                                    chatsListState.firstVisibleItemIndex > 0 || chatsListState.firstVisibleItemScrollOffset > 80
+            AppRoute.Contacts -> ContactsScreen(
+                contacts = liveContacts,
+                meInitials = meInitials,
+                mePhotoPath = mePhotoPath,
+                onSelectContact = { ct ->
+                    scope.launch {
+                        val existing = liveChats.firstOrNull { it.userIdLong == ct.userIdLong && it.userIdLong != 0L }
+                        if (existing != null) {
+                            if (hiddenChatIds.contains(existing.chatIdLong) && !vaultUnlocked) {
+                                pendingVaultChat = existing
+                                if (prefs.vaultPin.isNotEmpty() && context is FragmentActivity && VaultBiometric.canAuthenticate(context)) {
+                                    VaultBiometric.authenticate(
+                                        activity = context,
+                                        onSuccess = {
+                                            vaultUnlocked = true
+                                            navigate(AppRoute.SecretVault)
+                                            navigate(AppRoute.ChatThread(existing))
+                                            pendingVaultChat = null
+                                        },
+                                        onFallbackPin = { showVaultPinDialog = true },
+                                        onError = { showVaultPinDialog = true }
+                                    )
                                 } else {
-                                    contactsListState.firstVisibleItemIndex > 0 || contactsListState.firstVisibleItemScrollOffset > 80
+                                    showVaultPinDialog = true
                                 }
-                            )
+                            } else {
+                                navigate(AppRoute.ChatThread(existing))
+                            }
+                        } else {
+                            val chatId = TdBridge.openPrivateChat(backend.td, ct.userIdLong)
+                            if (chatId != null) {
+                                val item = liveChats.firstOrNull { it.chatIdLong == chatId } ?: ChatItem(
+                                    id = chatId.toString(),
+                                    name = ct.name,
+                                    initials = ct.initials,
+                                    avatarColor = ct.avatarColor,
+                                    avatarTextColor = ct.avatarTextColor,
+                                    preview = "",
+                                    time = "",
+                                    isOnline = ct.isOnline,
+                                    photoPath = ct.photoPath,
+                                    chatIdLong = chatId,
+                                    userIdLong = ct.userIdLong
+                                )
+                                navigate(AppRoute.ChatThread(item))
+                            } else {
+                                toast("Could not open chat with ${ct.name}")
+                            }
                         }
                     }
-
-                    PixelFloatingDock(
-                        activeTab = if (pagerState.currentPage == 0) HomeTab.CHATS else HomeTab.CONTACTS,
-                        onSelectTab = { tab ->
-                            val targetPage = if (tab == HomeTab.CHATS) 0 else 1
-                            scope.launch { pagerState.animateScrollToPage(targetPage) }
-                        },
-                        onActionClick = {
-                            if (pagerState.currentPage == 0) {
-                                scope.launch { pagerState.animateScrollToPage(1) }
-                            } else {
-                                navigate(AppRoute.Search)
-                            }
-                        },
-                        isCompact = isDockCompact,
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
-                }
-            }
+                },
+                onSearchClick = { navigate(AppRoute.Search) },
+                onSettingsClick = { navigate(AppRoute.SettingsHub) },
+                onRefreshClick = {
+                    scope.launch {
+                        TdBridge.syncInitialChats(backend.td)
+                        liveContacts = TdBridge.loadContacts(backend.td, tdState.users, tdState.files)
+                        toast("Contacts synced")
+                    }
+                },
+                onBack = { popBack() },
+                listState = contactsListState
+            )
 
             AppRoute.Search -> SearchScreen(
                 query = searchQuery,
@@ -903,6 +919,7 @@ fun PixelGramApp(
                 onSwitchAccount = { id -> Accounts.switchTo(context, id) },
                 onAddAccount = { Accounts.add(context) },
                 onOpenArchived = { navigate(AppRoute.Archived) },
+                onOpenContacts = { navigate(AppRoute.Contacts) },
                 onMarkAllRead = {
                     val unreadPairs = tdState.lists[LIST_MAIN].orEmpty()
                         .filter { it.unread > 0 && it.lastMessageId != 0L }
@@ -1003,7 +1020,11 @@ fun PixelGramApp(
                     toast("Restored chat from Hidden Chats")
                 },
                 starBalance = starBalance,
-                isPremium = meUser?.premium ?: false
+                isPremium = meUser?.premium ?: false,
+                allChats = liveChats + archivedChats,
+                onSetPrivacyRuleWithExceptions = { k, lvl, allow, restrict ->
+                    TdBridge.setPrivacyRule(backend.td, k, lvl, allow, restrict)
+                }
             )
         }
     }
@@ -1147,7 +1168,7 @@ fun PixelGramApp(
                             onClick = {
                                 showAttachSheet = false
                                 photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
                                 )
                             }
                         ) {

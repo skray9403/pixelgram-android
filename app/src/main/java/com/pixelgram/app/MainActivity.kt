@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -22,7 +22,7 @@ import com.pixelgram.app.ui.data.PixelPrefs
 import com.pixelgram.app.ui.navigation.PixelGramApp
 import com.pixelgram.app.ui.theme.PixelGramTheme
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     private val pendingDeepLinkState = mutableStateOf<String?>(null)
     private val pendingNotifChatIdState = mutableStateOf<Long?>(null)
 

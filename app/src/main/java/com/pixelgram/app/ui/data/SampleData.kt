@@ -53,6 +53,9 @@ data class ChatMessage(
     val groupPosition: GroupPos = GroupPos.SINGLE,
     val msgIdLong: Long = 0L,
     val senderName: String = "",
+    val senderUserId: Long = 0L,
+    val senderUsername: String = "",
+    val senderPhotoPath: String? = null,
     val replyToMsgId: Long = 0L,
     val isRead: Boolean = true,
     val mediaKind: String? = null,
@@ -81,7 +84,9 @@ data class PrivacyRulesState(
     val phoneNumber: String = "Nobody",
     val lastSeen: String = "Everybody",
     val profilePhotos: String = "Everybody",
-    val calls: String = "Everybody"
+    val calls: String = "Everybody",
+    val allowUsers: Map<String, Set<Long>> = emptyMap(),
+    val restrictUsers: Map<String, Set<Long>> = emptyMap()
 )
 
 @Immutable

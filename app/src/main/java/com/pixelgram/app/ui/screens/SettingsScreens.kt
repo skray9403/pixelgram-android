@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.People
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
@@ -51,6 +52,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -163,6 +166,7 @@ fun SettingsHubScreen(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenSavedMessages: () -> Unit = {},
+    onOpenContacts: () -> Unit = {},
     starBalance: Long = 0L,
     isPremium: Boolean = false,
     hiddenChatsCount: Int = 0,
@@ -310,10 +314,24 @@ fun SettingsHubScreen(
                     SettingsSectionHeader("Quick Actions")
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         ExpressiveSettingRow(
+                            title = "Contacts",
+                            subtitle = "View & message your Telegram contacts",
+                            icon = Icons.Rounded.People,
+                            shape = PixelRadii.groupedRowShape(0, 4),
+                            trailing = {
+                                Icon(
+                                    Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            },
+                            onClick = onOpenContacts
+                        )
+                        ExpressiveSettingRow(
                             title = "Archived chats",
                             subtitle = if (archivedCount == 0) "No archived chats" else "$archivedCount archived conversations",
                             icon = Icons.Rounded.Archive,
-                            shape = PixelRadii.groupedRowShape(0, 3),
+                            shape = PixelRadii.groupedRowShape(1, 4),
                             trailing = {
                                 Icon(
                                     Icons.Rounded.ChevronRight,
@@ -327,7 +345,7 @@ fun SettingsHubScreen(
                             title = "Passcode & Security",
                             subtitle = if (passcodeEnabled) "Passcode lock active" else "Set passcode lock",
                             icon = Icons.Rounded.Lock,
-                            shape = PixelRadii.groupedRowShape(1, 3),
+                            shape = PixelRadii.groupedRowShape(2, 4),
                             trailing = {
                                 Icon(
                                     Icons.Rounded.ChevronRight,
@@ -341,7 +359,7 @@ fun SettingsHubScreen(
                             title = "Mark all as read",
                             subtitle = if (unreadCount == 0) "All caught up" else "Clear $unreadCount unread badges",
                             icon = Icons.Rounded.DoneAll,
-                            shape = PixelRadii.groupedRowShape(2, 3),
+                            shape = PixelRadii.groupedRowShape(3, 4),
                             onClick = onMarkAllRead
                         )
                     }
@@ -522,7 +540,9 @@ fun SettingsSubScreen(
     onOpenHiddenChat: (ChatItem) -> Unit = {},
     onUnhideChat: (Long) -> Unit = {},
     starBalance: Long = 0L,
-    isPremium: Boolean = false
+    isPremium: Boolean = false,
+    allChats: List<ChatItem> = emptyList(),
+    onSetPrivacyRuleWithExceptions: (suspend (String, String, Set<Long>, Set<Long>) -> Boolean)? = null
 ) {
     val scope = rememberCoroutineScope()
     val subContext = LocalContext.current
@@ -580,6 +600,7 @@ fun SettingsSubScreen(
     var passcodePin by remember { mutableStateOf(prefs.passcodePin) }
     var vaultPin by remember { mutableStateOf(prefs.vaultPin) }
     var showVaultPinSetupDialog by remember { mutableStateOf(false) }
+    var editingExceptionKey by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(sub) {
         when (sub) {
@@ -957,21 +978,44 @@ fun SettingsSubScreen(
                                 )
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     pRows.forEachIndexed { idx, (key, label, value) ->
+                                        val allowSet = privacyRules.allowUsers[key].orEmpty()
+                                        val restrictSet = privacyRules.restrictUsers[key].orEmpty()
+                                        val excSummary = buildString {
+                                            if (allowSet.isNotEmpty()) append("Allow: ${allowSet.size}")
+                                            if (restrictSet.isNotEmpty()) {
+                                                if (isNotEmpty()) append(" · ")
+                                                append("Never: ${restrictSet.size}")
+                                            }
+                                            if (isEmpty()) append("Tap row to cycle · Exceptions from chats")
+                                        }
                                         ExpressiveSettingRow(
                                             title = label,
+                                            subtitle = excSummary,
                                             shape = PixelRadii.groupedRowShape(idx, pRows.size),
                                             trailing = {
-                                                Text(
-                                                    text = value,
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    fontWeight = FontWeight.Medium,
-                                                    color = MaterialTheme.colorScheme.primary
-                                                )
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    Text(
+                                                        text = value,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.primary
+                                                    )
+                                                    TextButton(onClick = { editingExceptionKey = key to label }) {
+                                                        Text("Exceptions", style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
                                             },
                                             onClick = {
                                                 val next = nextPrivacyLevel(value)
                                                 scope.launch {
-                                                    val ok = onSetPrivacyRule(key, next)
+                                                    val ok = if (onSetPrivacyRuleWithExceptions != null) {
+                                                        onSetPrivacyRuleWithExceptions(key, next, allowSet, restrictSet)
+                                                    } else {
+                                                        onSetPrivacyRule(key, next)
+                                                    }
                                                     if (ok) {
                                                         privacyRules = when (key) {
                                                             "phone" -> privacyRules.copy(phoneNumber = next)
@@ -1606,6 +1650,130 @@ fun SettingsSubScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showVaultPinSetupDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    editingExceptionKey?.let { (ruleKey, ruleLabel) ->
+        var mode by remember(ruleKey) { mutableStateOf("allow") } // "allow" or "restrict"
+        var searchTxt by remember(ruleKey) { mutableStateOf("") }
+        var localAllow by remember(ruleKey) { mutableStateOf(privacyRules.allowUsers[ruleKey].orEmpty()) }
+        var localRestrict by remember(ruleKey) { mutableStateOf(privacyRules.restrictUsers[ruleKey].orEmpty()) }
+        val userChats = remember(allChats, searchTxt) {
+            val q = searchTxt.trim()
+            allChats.filter { it.userIdLong != 0L }
+                .distinctBy { it.userIdLong }
+                .filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
+        }
+        val currentLevel = when (ruleKey) {
+            "phone" -> privacyRules.phoneNumber
+            "status" -> privacyRules.lastSeen
+            "photo" -> privacyRules.profilePhotos
+            else -> privacyRules.calls
+        }
+
+        AlertDialog(
+            onDismissRequest = { editingExceptionKey = null },
+            title = { Text("$ruleLabel Exceptions") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = mode == "allow",
+                            onClick = { mode = "allow" },
+                            label = { Text("Always Allow (${localAllow.size})") }
+                        )
+                        FilterChip(
+                            selected = mode == "restrict",
+                            onClick = { mode = "restrict" },
+                            label = { Text("Never Allow (${localRestrict.size})") }
+                        )
+                    }
+                    OutlinedTextField(
+                        value = searchTxt,
+                        onValueChange = { searchTxt = it },
+                        placeholder = { Text("Filter chats…") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (userChats.isEmpty()) {
+                        Text(
+                            "No private chats found in your chat list.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.height(260.dp)) {
+                            items(userChats, key = { it.userIdLong }) { ch ->
+                                val uid = ch.userIdLong
+                                val checked = if (mode == "allow") uid in localAllow else uid in localRestrict
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (mode == "allow") {
+                                                localAllow = if (checked) localAllow - uid else localAllow + uid
+                                                if (!checked) localRestrict = localRestrict - uid
+                                            } else {
+                                                localRestrict = if (checked) localRestrict - uid else localRestrict + uid
+                                                if (!checked) localAllow = localAllow - uid
+                                            }
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = checked,
+                                        onCheckedChange = { isChecked ->
+                                            if (mode == "allow") {
+                                                localAllow = if (isChecked) localAllow + uid else localAllow - uid
+                                                if (isChecked) localRestrict = localRestrict - uid
+                                            } else {
+                                                localRestrict = if (isChecked) localRestrict + uid else localRestrict - uid
+                                                if (isChecked) localAllow = localAllow - uid
+                                            }
+                                        }
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = ch.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            val ok = if (onSetPrivacyRuleWithExceptions != null) {
+                                onSetPrivacyRuleWithExceptions(ruleKey, currentLevel, localAllow, localRestrict)
+                            } else {
+                                onSetPrivacyRule(ruleKey, currentLevel)
+                            }
+                            if (ok) {
+                                privacyRules = privacyRules.copy(
+                                    allowUsers = privacyRules.allowUsers + (ruleKey to localAllow),
+                                    restrictUsers = privacyRules.restrictUsers + (ruleKey to localRestrict)
+                                )
+                                onToast("Saved $ruleLabel exceptions")
+                                editingExceptionKey = null
+                            } else {
+                                onToast("Could not save exceptions")
+                            }
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingExceptionKey = null }) { Text("Cancel") }
             }
         )
     }
