@@ -553,16 +553,21 @@ object TdBridgeExtras {
             val contents = chunk.mapIndexed { idx, (path, isVideo) ->
                 val cap = if (chunkIdx == 0 && idx == 0 && caption.isNotBlank()) parseRichText(caption) else null
                 if (isVideo) {
-                    TdApi.InputMessageVideo().apply {
-                        video = TdApi.InputFileLocal(path)
-                        this.caption = cap
-                        supportsStreaming = true
-                    }
+                    TdApi.InputMessageVideo(
+                        TdApi.InputVideo(TdApi.InputFileLocal(path), null, null, 0, IntArray(0), 0, 0, 0, true),
+                        cap,
+                        false,
+                        null,
+                        false
+                    )
                 } else {
-                    TdApi.InputMessagePhoto().apply {
-                        photo = TdApi.InputFileLocal(path)
-                        this.caption = cap
-                    }
+                    TdApi.InputMessagePhoto(
+                        TdApi.InputPhoto(TdApi.InputFileLocal(path), null, null, IntArray(0), 0, 0),
+                        cap,
+                        false,
+                        null,
+                        false
+                    )
                 }
             }.toTypedArray<TdApi.InputMessageContent>()
             td.send(TdApi.SendMessageAlbum(chatId, null, null, null, contents))
