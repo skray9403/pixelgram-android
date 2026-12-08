@@ -229,6 +229,7 @@ fun ChatThreadScreen(
     var videoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
     var docPreview by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
 
+    val context = LocalContext.current
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
     var pendingVideoFile by remember { mutableStateOf<File?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
@@ -290,7 +291,7 @@ fun ChatThreadScreen(
     }
 
     LaunchedEffect(composerText, td, chat.chatIdLong) {
-        val m = Regex("^@([A-Za-z0-9_]{3,})\s+(.+)$").find(composerText.trim())
+        val m = Regex("^@([A-Za-z0-9_]{3,})\\s+(.+)$").find(composerText.trim())
         if (m != null && td != null && chat.chatIdLong != 0L) {
             kotlinx.coroutines.delay(350)
             inlineBotResults = TdBridgeExtras.queryInlineBot(td, m.groupValues[1], chat.chatIdLong, m.groupValues[2])
@@ -301,7 +302,6 @@ fun ChatThreadScreen(
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
-    val context = LocalContext.current
 
     var isRecording by remember { mutableStateOf(false) }
     var recordSeconds by remember { mutableIntStateOf(0) }
