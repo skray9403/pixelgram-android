@@ -1,5 +1,24 @@
 package com.pixelgram.app.ui.screens
 
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.MediaPlayer
+import android.media.MediaRecorder
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.delay
 import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.compose.animation.AnimatedContent
@@ -112,6 +131,25 @@ import com.pixelgram.app.ui.theme.PixelRadii
 import kotlinx.coroutines.launch
 import java.io.File
 
+
+private fun openLocalFile(context: Context, path: String, mimeType: String?, onError: (String) -> Unit) {
+    val file = File(path)
+    if (!file.exists()) {
+        onError("File not downloaded yet")
+        return
+    }
+    runCatching {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeType?.takeIf { it.isNotBlank() } ?: "*/*")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, "Open with"))
+    }.onFailure {
+        onError("No app found to open this file")
+    }
+}
+
 private val LINK_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+", RegexOption.IGNORE_CASE)
 
 @OptIn(
@@ -131,6 +169,8 @@ fun ChatThreadScreen(
     onReact: (ChatMessage, String) -> Unit,
     onDelete: (ChatMessage) -> Unit,
     onDownloadFile: (Int) -> Unit,
+    onSendVoiceNote: (String, Int) -> Unit = { _, _ -> },
+    onVotePoll: (ChatMessage, Int) -> Unit = { _, _ -> },
     onAttachClick: () -> Unit,
     onOpenProfile: () -> Unit,
     onSearchClick: () -> Unit,
@@ -141,6 +181,109 @@ fun ChatThreadScreen(
     val listState = rememberLazyListState()
     val haptic = LocalHapticFeedback.current
     val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+
+    var isRecording by remember { mutableStateOf(false) }
+    var recordSeconds by remember { mutableIntStateOf(0) }
+    var recorderRef by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordFilePath by remember { mutableStateOf<String?>(null) }
+
+    var playingMsgId by remember { mutableStateOf<String?>(null) }
+    var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
+
+    fun stopPlayback() {
+        runCatching { mediaPlayerRef?.stop() }
+        runCatching { mediaPlayerRef?.release() }
+        mediaPlayerRef = null
+        playingMsgId = null
+    }
+
+    fun toggleAudioPlayback(msg: ChatMessage, localPath: String) {
+        if (playingMsgId == msg.id) {
+            stopPlayback()
+            return
+        }
+        stopPlayback()
+        runCatching {
+            val mp = MediaPlayer().apply {
+                setDataSource(localPath)
+                setOnCompletionListener { stopPlayback() }
+                prepare()
+                start()
+            }
+            mediaPlayerRef = mp
+            playingMsgId = msg.id
+        }.onFailure {
+            stopPlayback()
+            onToast("Could not play audio")
+        }
+    }
+
+    fun startVoiceRecording() {
+        runCatching {
+            val useOgg = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+            val ext = if (useOgg) "ogg" else "m4a"
+            val outFile = File(context.cacheDir, "voice_${System.currentTimeMillis()}.$ext")
+            val rec = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                MediaRecorder(context)
+            } else {
+                @Suppress("DEPRECATION")
+                MediaRecorder()
+            }
+            rec.setAudioSource(MediaRecorder.AudioSource.MIC)
+            if (useOgg) {
+                rec.setOutputFormat(MediaRecorder.OutputFormat.OGG)
+                rec.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+            } else {
+                rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                rec.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            }
+            rec.setOutputFile(outFile.absolutePath)
+            rec.prepare()
+            rec.start()
+            recorderRef = rec
+            recordFilePath = outFile.absolutePath
+            recordSeconds = 0
+            isRecording = true
+        }.onFailure {
+            onToast("Could not start voice recording")
+        }
+    }
+
+    fun finishVoiceRecording(send: Boolean) {
+        val path = recordFilePath
+        val dur = recordSeconds.coerceAtLeast(1)
+        runCatching { recorderRef?.stop() }
+        runCatching { recorderRef?.release() }
+        recorderRef = null
+        isRecording = false
+        recordFilePath = null
+        if (send && path != null && File(path).exists()) {
+            onSendVoiceNote(path, dur)
+        } else if (path != null) {
+            runCatching { File(path).delete() }
+        }
+    }
+
+    LaunchedEffect(isRecording) {
+        while (isRecording) {
+            delay(1000L)
+            recordSeconds++
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            stopPlayback()
+            if (isRecording) finishVoiceRecording(send = false)
+        }
+    }
+
+    val micPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecording() else onToast("Microphone permission required for voice notes")
+    }
 
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var contextMsg by remember { mutableStateOf<ChatMessage?>(null) }
@@ -379,10 +522,27 @@ fun ChatThreadScreen(
                                     isLatestOutgoing = isLatestOutgoing,
                                     fontSizeSp = messageFontSizeSp,
                                     onPhotoClick = { path -> viewerPhotoPath = path },
-                                    onDocumentClick = {
-                                        if (msg.mediaFileId > 0) {
+                                    isPlayingAudio = playingMsgId == msg.id,
+                                    onVoiceClick = {
+                                        val path = resolvedPhotoPath
+                                        if (!path.isNullOrBlank() && File(path).exists()) {
+                                            toggleAudioPlayback(msg, path)
+                                        } else if (msg.mediaFileId > 0) {
                                             onDownloadFile(msg.mediaFileId)
-                                            onToast("Downloading ${msg.fileName ?: "file"} via TDLib…")
+                                            onToast("Downloading audio via TDLib…")
+                                        }
+                                    },
+                                    onVotePoll = { optIdx ->
+                                        onVotePoll(msg, optIdx)
+                                        onToast("Vote submitted")
+                                    },
+                                    onDocumentClick = {
+                                        val path = resolvedPhotoPath
+                                        if (!path.isNullOrBlank() && File(path).exists()) {
+                                            openLocalFile(context, path, msg.mimeType, onToast)
+                                        } else if (msg.mediaFileId > 0) {
+                                            onDownloadFile(msg.mediaFileId)
+                                            onToast("Downloading ${msg.fileName ?: msg.mediaKind ?: "file"} via TDLib…")
                                         }
                                     },
                                     onSwipeReply = {
@@ -500,7 +660,16 @@ fun ChatThreadScreen(
                                             .padding(horizontal = 16.dp, vertical = 12.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
-                                        if (composerText.isEmpty()) {
+                                        if (isRecording) {
+                                            val mins = recordSeconds / 60
+                                            val secs = recordSeconds % 60
+                                            Text(
+                                                text = String.format("Recording voice note · %d:%02d", mins, secs),
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.error
+                                            )
+                                        } else if (composerText.isEmpty()) {
                                             Text(
                                                 text = if (chat.kind == ChatKind.Secret) "Secret message…" else "Message",
                                                 style = MaterialTheme.typography.bodyLarge,
@@ -521,23 +690,50 @@ fun ChatThreadScreen(
                                 }
 
                                 val hasText = composerText.isNotBlank()
+                                if (isRecording) {
+                                    Surface(
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .bouncyPress(0.88f),
+                                        shape = CircleShape,
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        onClick = { finishVoiceRecording(send = false) }
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = "Cancel recording",
+                                                tint = MaterialTheme.colorScheme.onErrorContainer,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                }
                                 Surface(
                                     modifier = Modifier
                                         .size(46.dp)
                                         .bouncyPress(0.88f),
                                     shape = CircleShape,
-                                    color = if (hasText) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.secondaryContainer
+                                    color = when {
+                                        isRecording -> MaterialTheme.colorScheme.error
+                                        hasText -> MaterialTheme.colorScheme.primary
+                                        else -> MaterialTheme.colorScheme.secondaryContainer
                                     },
                                     onClick = {
-                                        if (hasText) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSend(composerText.trim(), replyingTo)
-                                            replyingTo = null
-                                        } else {
-                                            onAttachClick()
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        when {
+                                            isRecording -> finishVoiceRecording(send = true)
+                                            hasText -> {
+                                                onSend(composerText.trim(), replyingTo)
+                                                replyingTo = null
+                                            }
+                                            else -> {
+                                                val granted = ContextCompat.checkSelfPermission(
+                                                    context, Manifest.permission.RECORD_AUDIO
+                                                ) == PackageManager.PERMISSION_GRANTED
+                                                if (granted) startVoiceRecording()
+                                                else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            }
                                         }
                                     }
                                 ) {
@@ -545,7 +741,7 @@ fun ChatThreadScreen(
                                         val sendEffectsSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
                                         val sendSpatialSpec = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                                         AnimatedContent(
-                                            targetState = hasText,
+                                            targetState = hasText || isRecording,
                                             transitionSpec = {
                                                 (fadeIn(sendEffectsSpec) +
                                                     scaleIn(sendSpatialSpec, initialScale = 0.7f))
@@ -557,8 +753,8 @@ fun ChatThreadScreen(
                                             label = "composer_send_morph"
                                         ) { sending ->
                                             Icon(
-                                                imageVector = if (sending) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.GraphicEq,
-                                                contentDescription = if (sending) "Send" else "Attach media",
+                                                imageVector = if (sending) Icons.AutoMirrored.Rounded.Send else Icons.Rounded.Mic,
+                                                contentDescription = if (sending) "Send" else "Record voice note",
                                                 tint = if (sending) {
                                                     MaterialTheme.colorScheme.onPrimary
                                                 } else {
@@ -794,6 +990,9 @@ private fun SwipeableMessageRow(
     clusteredBottom: Boolean,
     isLatestOutgoing: Boolean,
     fontSizeSp: Float,
+    isPlayingAudio: Boolean = false,
+    onVoiceClick: () -> Unit = {},
+    onVotePoll: (Int) -> Unit = {},
     onPhotoClick: (String) -> Unit,
     onDocumentClick: () -> Unit,
     onSwipeReply: () -> Unit,
@@ -972,6 +1171,165 @@ private fun SwipeableMessageRow(
                     }
                 }
 
+                // Inline Voice / Audio Player Card
+                if (message.mediaKind == "voice" || message.mediaKind == "audio") {
+                    val isDownloaded = !resolvedMediaPath.isNullOrBlank() && File(resolvedMediaPath).exists()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = contentColor.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .clickable(onClick = onVoiceClick)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(contentColor.copy(alpha = 0.2f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = when {
+                                        isPlayingAudio -> Icons.Rounded.Pause
+                                        isDownloaded -> Icons.Rounded.PlayArrow
+                                        else -> Icons.Rounded.Download
+                                    },
+                                    contentDescription = if (isPlayingAudio) "Pause" else "Play",
+                                    tint = contentColor,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (message.mediaKind == "audio" && !message.fileName.isNullOrBlank()) message.fileName else "Voice message",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (message.mediaDurationSec > 0) append("${message.mediaDurationSec}s · ")
+                                        append(
+                                            when {
+                                                isPlayingAudio -> "Playing…"
+                                                isDownloaded -> "Tap to play"
+                                                else -> "Tap to download"
+                                            }
+                                        )
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Inline Video Card (Download & Open natively via FileProvider)
+                if (message.mediaKind == "video") {
+                    val isDownloaded = !resolvedMediaPath.isNullOrBlank() && File(resolvedMediaPath).exists()
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = contentColor.copy(alpha = 0.14f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp)
+                            .clickable(onClick = onDocumentClick)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isDownloaded) Icons.Rounded.PlayCircle else Icons.Rounded.Download,
+                                contentDescription = "Video",
+                                tint = contentColor,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = message.fileName?.ifBlank { "Video" } ?: "Video",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = buildString {
+                                        if (message.mediaDurationSec > 0) append("${message.mediaDurationSec}s · ")
+                                        append(if (isDownloaded) "Tap to play video" else "Tap to download")
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = contentColor.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Interactive Poll Options Card (live TDLib SetPollAnswer)
+                if (message.mediaKind == "poll" && message.pollOptions.isNotEmpty()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        message.pollOptions.forEachIndexed { optIdx, opt ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = contentColor.copy(alpha = if (opt.isChosen) 0.24f else 0.12f),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onVotePoll(optIdx) }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        if (opt.isChosen) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.CheckCircle,
+                                                contentDescription = "Chosen",
+                                                tint = contentColor,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Text(
+                                            text = opt.text,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = if (opt.isChosen) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = contentColor
+                                        )
+                                    }
+                                    if (opt.percentage > 0 || opt.voterCount > 0) {
+                                        Text(
+                                            text = "${opt.percentage}%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = contentColor.copy(alpha = 0.85f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Document Card
                 if (message.mediaKind == "document" && !message.fileName.isNullOrBlank()) {
                     Surface(
@@ -1003,8 +1361,10 @@ private fun SwipeableMessageRow(
                                 )
                                 if (message.fileSizeBytes > 0L) {
                                     val kb = message.fileSizeBytes / 1024
+                                    val docReady = !resolvedMediaPath.isNullOrBlank() && File(resolvedMediaPath).exists()
+                                    val sizeLbl = if (kb >= 1024) "${kb / 1024} MB" else "$kb KB"
                                     Text(
-                                        text = if (kb >= 1024) "${kb / 1024} MB · Tap to download" else "$kb KB · Tap to download",
+                                        text = if (docReady) "$sizeLbl · Tap to open" else "$sizeLbl · Tap to download",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = contentColor.copy(alpha = 0.78f)
                                     )

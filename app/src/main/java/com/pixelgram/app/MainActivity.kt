@@ -9,20 +9,21 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.pixelgram.app.ui.data.PixelPrefs
 import com.pixelgram.app.ui.navigation.PixelGramApp
-import com.pixelgram.app.ui.theme.PixelAccent
 import com.pixelgram.app.ui.theme.PixelGramTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val backend = (application as PixelGramApplication).backend
+        val prefs = PixelPrefs(applicationContext)
         setContent {
-            var isDark by rememberSaveable { mutableStateOf(false) }
-            var accent by rememberSaveable { mutableStateOf(PixelAccent.SAGE) }
-            var reducedMotion by rememberSaveable { mutableStateOf(false) }
+            var isDark by remember { mutableStateOf(prefs.isDark) }
+            var accent by remember { mutableStateOf(prefs.accent) }
+            var reducedMotion by remember { mutableStateOf(prefs.reducedMotion) }
 
             DisposableEffect(isDark) {
                 enableEdgeToEdge(
@@ -47,12 +48,22 @@ class MainActivity : ComponentActivity() {
             ) {
                 PixelGramApp(
                     backend = backend,
+                    prefs = prefs,
                     isDark = isDark,
-                    onToggleDark = { isDark = !isDark },
+                    onToggleDark = {
+                        isDark = !isDark
+                        prefs.isDark = isDark
+                    },
                     accent = accent,
-                    onSelectAccent = { accent = it },
+                    onSelectAccent = {
+                        accent = it
+                        prefs.accent = it
+                    },
                     reducedMotion = reducedMotion,
-                    onToggleReducedMotion = { reducedMotion = !reducedMotion }
+                    onToggleReducedMotion = {
+                        reducedMotion = !reducedMotion
+                        prefs.reducedMotion = reducedMotion
+                    }
                 )
             }
         }

@@ -12,6 +12,9 @@ import com.pixelgram.app.ui.data.ChatItem
 import com.pixelgram.app.ui.data.ChatMessage
 import com.pixelgram.app.ui.data.ContactItem
 import com.pixelgram.app.ui.data.SessionItem
+import com.pixelgram.app.ui.data.NotificationScopesState
+import com.pixelgram.app.ui.data.PollOptionItem
+import com.pixelgram.app.ui.data.PrivacyRulesState
 import com.pixelgram.app.ui.data.StorageStatsItem
 import org.drinkless.tdlib.TdApi
 import java.text.SimpleDateFormat
@@ -151,6 +154,9 @@ object TdBridge {
         var mediaLocalPath: String? = null
         var fileName: String? = null
         var fileSizeBytes = 0L
+        var mediaDurationSec = 0
+        var mimeType: String? = null
+        var pollOptions: List<PollOptionItem> = emptyList()
 
         val body = when (val c = content) {
             is TdApi.MessageText -> c.text.text
@@ -165,20 +171,33 @@ object TdBridge {
                 mediaKind = "video"
                 mediaFileId = c.video.video?.id ?: 0
                 mediaLocalPath = c.video.video?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                fileName = c.video.fileName.ifBlank { "video.mp4" }
+                fileSizeBytes = c.video.video?.size ?: 0L
+                mediaDurationSec = c.video.duration
+                mimeType = c.video.mimeType.ifBlank { "video/mp4" }
                 c.caption.text.ifBlank { "Video" }
             }
             is TdApi.MessageVoiceNote -> {
                 mediaKind = "voice"
                 mediaFileId = c.voiceNote.voice?.id ?: 0
                 mediaLocalPath = c.voiceNote.voice?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                mediaDurationSec = c.voiceNote.duration
+                mimeType = c.voiceNote.mimeType.ifBlank { "audio/ogg" }
                 "Voice message (${c.voiceNote.duration}s)"
             }
             is TdApi.MessageVideoNote -> {
                 mediaKind = "video"
+                mediaDurationSec = c.videoNote.duration
                 "Video message (${c.videoNote.duration}s)"
             }
             is TdApi.MessageAudio -> {
                 mediaKind = "audio"
+                mediaFileId = c.audio.audio?.id ?: 0
+                mediaLocalPath = c.audio.audio?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                fileName = c.audio.title.ifBlank { c.audio.fileName }
+                fileSizeBytes = c.audio.audio?.size ?: 0L
+                mediaDurationSec = c.audio.duration
+                mimeType = c.audio.mimeType.ifBlank { "audio/*" }
                 c.audio.title.ifBlank { c.audio.fileName }
             }
             is TdApi.MessageDocument -> {
@@ -187,6 +206,7 @@ object TdBridge {
                 fileSizeBytes = c.document.document?.size ?: 0L
                 mediaFileId = c.document.document?.id ?: 0
                 mediaLocalPath = c.document.document?.local?.path?.takeIf { it.isNotBlank() } ?: files[mediaFileId]
+                mimeType = c.document.mimeType.ifBlank { "*/*" }
                 c.caption.text.ifBlank { c.document.fileName }
             }
             is TdApi.MessageSticker -> "${c.sticker.emoji} Sticker"
@@ -196,6 +216,14 @@ object TdBridge {
             is TdApi.MessageContact -> "${c.contact.firstName} ${c.contact.lastName}".trim()
             is TdApi.MessagePoll -> {
                 mediaKind = "poll"
+                pollOptions = c.poll.options.orEmpty().map { opt ->
+                    PollOptionItem(
+                        text = opt.text.text,
+                        voterCount = opt.voterCount,
+                        percentage = opt.votePercentage,
+                        isChosen = opt.isChosen
+                    )
+                }
                 c.poll.question.text
             }
             is TdApi.MessageCall -> "Call (${c.duration}s)"
@@ -217,7 +245,10 @@ object TdBridge {
             mediaLocalPath = mediaLocalPath,
             fileName = fileName,
             fileSizeBytes = fileSizeBytes,
-            viewsCount = views
+            viewsCount = views,
+            mediaDurationSec = mediaDurationSec,
+            mimeType = mimeType,
+            pollOptions = pollOptions
         )
     }
 
@@ -569,6 +600,96 @@ object TdBridge {
         is TdApi.ConnectionStateUpdating -> "Updating…"
         is TdApi.ConnectionStateReady -> null
         else -> null
+    }
+
+
+    suspend fun sendVoiceNoteMessage(
+        td: TdClient,
+        chatId: Long,
+        localPath: String,
+        durationSec: Int
+    ): ChatMessage? {
+        val voice = TdApi.InputVoiceNote(
+            TdApi.InputFileLocal(localPath),
+            durationSec.coerceAtLeast(1),
+            ByteArray(0)
+        )
+        val content = TdApi.InputMessageVoiceNote(voice, null, null)
+        val sent = runCatching {
+            td.send(TdApi.SendMessage(chatId, null, null, null, null, content))
+        }.getOrNull() ?: return null
+        return sent.toChatMessage()
+    }
+
+    fun votePoll(td: TdClient, chatId: Long, messageId: Long, optionIndex: Int) {
+        td.fire(TdApi.SetPollAnswer(chatId, messageId, intArrayOf(optionIndex)))
+    }
+
+    private fun ruleLabel(rules: TdApi.UserPrivacySettingRules?): String {
+        val first = rules?.rules?.firstOrNull() ?: return "Everybody"
+        return when (first) {
+            is TdApi.UserPrivacySettingRuleAllowAll -> "Everybody"
+            is TdApi.UserPrivacySettingRuleAllowContacts -> "My Contacts"
+            else -> "Nobody"
+        }
+    }
+
+    private fun settingForKey(key: String): TdApi.UserPrivacySetting = when (key) {
+        "phone" -> TdApi.UserPrivacySettingShowPhoneNumber()
+        "status" -> TdApi.UserPrivacySettingShowStatus()
+        "photo" -> TdApi.UserPrivacySettingShowProfilePhoto()
+        else -> TdApi.UserPrivacySettingAllowCalls()
+    }
+
+    suspend fun loadPrivacyRules(td: TdClient): PrivacyRulesState {
+        val phone = runCatching { td.send(TdApi.GetUserPrivacySettingRules(TdApi.UserPrivacySettingShowPhoneNumber())) }.getOrNull()
+        val status = runCatching { td.send(TdApi.GetUserPrivacySettingRules(TdApi.UserPrivacySettingShowStatus())) }.getOrNull()
+        val photo = runCatching { td.send(TdApi.GetUserPrivacySettingRules(TdApi.UserPrivacySettingShowProfilePhoto())) }.getOrNull()
+        val calls = runCatching { td.send(TdApi.GetUserPrivacySettingRules(TdApi.UserPrivacySettingAllowCalls())) }.getOrNull()
+        return PrivacyRulesState(
+            phoneNumber = ruleLabel(phone),
+            lastSeen = ruleLabel(status),
+            profilePhotos = ruleLabel(photo),
+            calls = ruleLabel(calls)
+        )
+    }
+
+    suspend fun setPrivacyRule(td: TdClient, key: String, level: String): Boolean {
+        val rule: TdApi.UserPrivacySettingRule = when (level) {
+            "Everybody" -> TdApi.UserPrivacySettingRuleAllowAll()
+            "My Contacts" -> TdApi.UserPrivacySettingRuleAllowContacts()
+            else -> TdApi.UserPrivacySettingRuleRestrictAll()
+        }
+        return runCatching {
+            td.send(TdApi.SetUserPrivacySettingRules(settingForKey(key), TdApi.UserPrivacySettingRules(arrayOf(rule))))
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun loadNotificationScopes(td: TdClient): NotificationScopesState {
+        val priv = runCatching { td.send(TdApi.GetScopeNotificationSettings(TdApi.NotificationSettingsScopePrivateChats())) }.getOrNull()
+        val grp = runCatching { td.send(TdApi.GetScopeNotificationSettings(TdApi.NotificationSettingsScopeGroupChats())) }.getOrNull()
+        val ch = runCatching { td.send(TdApi.GetScopeNotificationSettings(TdApi.NotificationSettingsScopeChannelChats())) }.getOrNull()
+        return NotificationScopesState(
+            privateChats = (priv?.muteFor ?: 0) == 0,
+            groups = (grp?.muteFor ?: 0) == 0,
+            channels = (ch?.muteFor ?: 0) == 0
+        )
+    }
+
+    suspend fun setNotificationScope(td: TdClient, scopeKey: String, enabled: Boolean): Boolean {
+        val scope: TdApi.NotificationSettingsScope = when (scopeKey) {
+            "private" -> TdApi.NotificationSettingsScopePrivateChats()
+            "group" -> TdApi.NotificationSettingsScopeGroupChats()
+            else -> TdApi.NotificationSettingsScopeChannelChats()
+        }
+        val current = runCatching { td.send(TdApi.GetScopeNotificationSettings(scope)) }.getOrNull()
+            ?: TdApi.ScopeNotificationSettings()
+        current.muteFor = if (enabled) 0 else Int.MAX_VALUE
+        return runCatching {
+            td.send(TdApi.SetScopeNotificationSettings(scope, current))
+            true
+        }.getOrDefault(false)
     }
 
     fun logout(td: TdClient) {

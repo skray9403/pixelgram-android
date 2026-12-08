@@ -67,7 +67,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material3.Button
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.pixelgram.app.account.Accounts
 import com.pixelgram.app.auth.AuthStep
+import com.pixelgram.app.ui.data.PixelPrefs
 import com.pixelgram.app.backend.PixelBackend
 import com.pixelgram.app.backend.TdBridge
 import com.pixelgram.app.backend.TdBridge.toChatItem
@@ -137,6 +144,7 @@ private fun copyUriToCacheFile(context: Context, uri: Uri, fallbackName: String)
 @Composable
 fun PixelGramApp(
     backend: PixelBackend,
+    prefs: PixelPrefs = PixelPrefs(LocalContext.current),
     isDark: Boolean,
     onToggleDark: () -> Unit,
     accent: PixelAccent,
@@ -151,6 +159,70 @@ fun PixelGramApp(
     }
 
     val context = LocalContext.current
+    var unlocked by remember { mutableStateOf(prefs.passcodePin.isEmpty()) }
+    if (!unlocked && prefs.passcodePin.isNotEmpty()) {
+        var pinAttempt by remember { mutableStateOf("") }
+        var pinError by remember { mutableStateOf(false) }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primaryContainer),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Text("pixelGram Locked", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    OutlinedTextField(
+                        value = pinAttempt,
+                        onValueChange = {
+                            pinAttempt = it.filter(Char::isDigit).take(6)
+                            pinError = false
+                            if (pinAttempt == prefs.passcodePin) unlocked = true
+                        },
+                        label = { Text("Enter passcode") },
+                        isError = pinError,
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Button(
+                        onClick = {
+                            if (pinAttempt == prefs.passcodePin) unlocked = true else pinError = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Unlock")
+                    }
+                }
+            }
+        }
+        return
+    }
+
     val tdState by backend.store.snapshot.collectAsState()
     val connectionState by backend.store.connection.collectAsState()
     val connectionStatus = TdBridge.connectionLabel(connectionState)
@@ -243,6 +315,13 @@ fun PixelGramApp(
         if (isEmpty()) append("Connected via TDLib")
     }
     val mePhotoPath = meUser?.localPhoto ?: meUser?.photoFileId?.let { tdState.files[it] }
+    LaunchedEffect(tdState.meId, meName, mePhotoPath) {
+        if (tdState.meId != 0L && meUser != null) {
+            Accounts.remember(context, meName, meUser.phone, tdState.meId, mePhotoPath)
+        }
+    }
+    val savedAccounts = remember(tdState.meId, meName) { Accounts.all(context) }
+    val activeAccountId = remember { Accounts.active(context) }
 
     val backStack = remember { mutableStateListOf<AppRoute>(AppRoute.RootTabs) }
     val currentRoute = backStack.last()
@@ -256,9 +335,9 @@ fun PixelGramApp(
 
     var searchQuery by remember { mutableStateOf("") }
     var composerText by remember { mutableStateOf("") }
-    var messageFontSizeSp by remember { mutableFloatStateOf(15f) }
-    var compactDockEnabled by remember { mutableStateOf(true) }
-    var selectedLanguage by remember { mutableStateOf("System") }
+    var messageFontSizeSp by remember { mutableFloatStateOf(prefs.messageFontSizeSp) }
+    var compactDockEnabled by remember { mutableStateOf(prefs.compactDockEnabled) }
+    var selectedLanguage by remember { mutableStateOf(prefs.selectedLanguage) }
     val contactsListState = rememberLazyListState()
     var showAttachSheet by remember { mutableStateOf(false) }
     var showPollDialog by remember { mutableStateOf(false) }
@@ -565,6 +644,20 @@ fun PixelGramApp(
                         toast("Message deleted")
                     },
                     onDownloadFile = { fileId -> TdBridge.downloadFile(backend.td, fileId) },
+                    onSendVoiceNote = { localPath, durationSec ->
+                        scope.launch {
+                            val sent = TdBridge.sendVoiceNoteMessage(backend.td, liveChat.chatIdLong, localPath, durationSec)
+                            if (sent != null && messages.none { it.msgIdLong == sent.msgIdLong }) {
+                                messages.add(sent)
+                                toast("Voice note sent")
+                            } else {
+                                toast("Failed to send voice note")
+                            }
+                        }
+                    },
+                    onVotePoll = { msg, optIdx ->
+                        TdBridge.votePoll(backend.td, liveChat.chatIdLong, msg.msgIdLong, optIdx)
+                    },
                     onAttachClick = { showAttachSheet = true },
                     onOpenProfile = { navigate(AppRoute.ContactProfile(liveChat)) },
                     onSearchClick = { navigate(AppRoute.Search) },
@@ -613,6 +706,11 @@ fun PixelGramApp(
                 archivedCount = archivedChats.size,
                 unreadCount = tdState.unread[LIST_MAIN]?.unmuted ?: liveChats.sumOf { it.unreadCount },
                 selectedLanguage = selectedLanguage,
+                passcodeEnabled = prefs.passcodePin.isNotEmpty(),
+                savedAccounts = savedAccounts,
+                activeAccountId = activeAccountId,
+                onSwitchAccount = { id -> Accounts.switchTo(context, id) },
+                onAddAccount = { Accounts.add(context) },
                 onOpenArchived = { navigate(AppRoute.Archived) },
                 onMarkAllRead = {
                     val unreadPairs = tdState.lists[LIST_MAIN].orEmpty()
@@ -632,22 +730,34 @@ fun PixelGramApp(
 
             is AppRoute.SettingsSub -> SettingsSubScreen(
                 sub = route.sub,
+                prefs = prefs,
                 meName = meName,
                 meUsername = meUser?.username.orEmpty(),
                 mePhone = meUser?.phone.orEmpty(),
+                savedAccounts = savedAccounts,
+                activeAccountId = activeAccountId,
+                onSwitchAccount = { id -> Accounts.switchTo(context, id) },
+                onAddAccount = { Accounts.add(context) },
                 isDark = isDark,
                 onToggleDark = onToggleDark,
                 accent = accent,
                 onSelectAccent = onSelectAccent,
                 compactDockEnabled = compactDockEnabled,
-                onToggleCompactDock = { compactDockEnabled = !compactDockEnabled },
+                onToggleCompactDock = {
+                    compactDockEnabled = !compactDockEnabled
+                    prefs.compactDockEnabled = compactDockEnabled
+                },
                 reducedMotion = reducedMotion,
                 onToggleReducedMotion = onToggleReducedMotion,
                 messageFontSizeSp = messageFontSizeSp,
-                onMessageFontSizeChange = { messageFontSizeSp = it },
+                onMessageFontSizeChange = {
+                    messageFontSizeSp = it
+                    prefs.messageFontSizeSp = it
+                },
                 selectedLanguage = selectedLanguage,
                 onSelectLanguage = {
                     selectedLanguage = it
+                    prefs.selectedLanguage = it
                     toast("Language set to $it")
                 },
                 folderNames = liveFolders.map { it.first },
@@ -655,6 +765,10 @@ fun PixelGramApp(
                 onTerminateSession = { sid -> TdBridge.terminateSession(backend.td, sid) },
                 onLoadStorageStats = { TdBridge.loadStorageStats(backend.td) },
                 onOptimizeStorage = { TdBridge.optimizeStorage(backend.td) },
+                onLoadPrivacyRules = { TdBridge.loadPrivacyRules(backend.td) },
+                onSetPrivacyRule = { k, lvl -> TdBridge.setPrivacyRule(backend.td, k, lvl) },
+                onLoadNotificationScopes = { TdBridge.loadNotificationScopes(backend.td) },
+                onSetNotificationScope = { k, en -> TdBridge.setNotificationScope(backend.td, k, en) },
                 onLogout = { TdBridge.logout(backend.td) },
                 onToast = { toast(it) },
                 onBack = { popBack() }

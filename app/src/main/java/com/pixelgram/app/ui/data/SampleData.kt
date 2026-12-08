@@ -58,7 +58,33 @@ data class ChatMessage(
     val fileName: String? = null,
     val fileSizeBytes: Long = 0L,
     val viewsCount: Int = 0,
-    val reactions: List<String> = emptyList()
+    val reactions: List<String> = emptyList(),
+    val mediaDurationSec: Int = 0,
+    val mimeType: String? = null,
+    val pollOptions: List<PollOptionItem> = emptyList()
+)
+
+@Immutable
+data class PollOptionItem(
+    val text: String,
+    val voterCount: Int,
+    val percentage: Int,
+    val isChosen: Boolean
+)
+
+@Immutable
+data class PrivacyRulesState(
+    val phoneNumber: String = "Nobody",
+    val lastSeen: String = "Everybody",
+    val profilePhotos: String = "Everybody",
+    val calls: String = "Everybody"
+)
+
+@Immutable
+data class NotificationScopesState(
+    val privateChats: Boolean = true,
+    val groups: Boolean = true,
+    val channels: Boolean = true
 )
 
 @Immutable

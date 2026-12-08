@@ -1,6 +1,5 @@
 package com.pixelgram.app.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,12 +20,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Devices
@@ -36,14 +37,17 @@ import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -54,7 +58,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,11 +69,17 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pixelgram.app.account.SavedAccount
 import com.pixelgram.app.ui.components.PixelAvatar
 import com.pixelgram.app.ui.components.bouncyPress
+import com.pixelgram.app.ui.data.NotificationScopesState
+import com.pixelgram.app.ui.data.PixelPrefs
+import com.pixelgram.app.ui.data.PrivacyRulesState
 import com.pixelgram.app.ui.data.SessionItem
 import com.pixelgram.app.ui.data.StorageStatsItem
 import com.pixelgram.app.ui.theme.PixelAccent
@@ -99,6 +108,12 @@ private fun formatBytes(bytes: Long): String {
     return String.format("%.2f GB", gb)
 }
 
+private fun nextPrivacyLevel(current: String): String = when (current) {
+    "Everybody" -> "My Contacts"
+    "My Contacts" -> "Nobody"
+    else -> "Everybody"
+}
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun SettingsHubScreen(
@@ -109,6 +124,11 @@ fun SettingsHubScreen(
     archivedCount: Int,
     unreadCount: Int,
     selectedLanguage: String,
+    passcodeEnabled: Boolean,
+    savedAccounts: List<SavedAccount>,
+    activeAccountId: Int,
+    onSwitchAccount: (Int) -> Unit,
+    onAddAccount: () -> Unit,
     onOpenArchived: () -> Unit,
     onMarkAllRead: () -> Unit,
     onOpenSub: (SettingsSubRoute) -> Unit,
@@ -121,7 +141,6 @@ fun SettingsHubScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        // M3E surfaceContainer Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -149,7 +168,6 @@ fun SettingsHubScreen(
             )
         }
 
-        // Main Rounded Sheet Surface (28dp top corners)
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(topStart = PixelRadii.SheetTop, topEnd = PixelRadii.SheetTop),
@@ -159,7 +177,6 @@ fun SettingsHubScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = 16.dp, bottom = 48.dp, start = 14.dp, end = 14.dp)
             ) {
-                // Profile hero card
                 item(key = "profile_hero") {
                     Surface(
                         modifier = Modifier
@@ -181,7 +198,7 @@ fun SettingsHubScreen(
                                 key = meName,
                                 initials = meInitials,
                                 photoPath = mePhotoPath,
-                                size = 60.dp,
+                                size = 60.dp
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
@@ -210,7 +227,46 @@ fun SettingsHubScreen(
                     Spacer(Modifier.height(18.dp))
                 }
 
-                // Quick Actions (all 3 original pixelGram Quick Actions, wired live)
+                // Multi-Account Switcher
+                item(key = "accounts_switcher") {
+                    SettingsSectionHeader("Accounts")
+                    val totalRows = savedAccounts.size + 1
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        savedAccounts.forEachIndexed { idx, acc ->
+                            val isActive = acc.id == activeAccountId
+                            val label = acc.name.ifBlank { if (isActive) meName else "Account ${acc.id + 1}" }
+                            val sub = acc.phone.takeIf { it.isNotBlank() }?.let { "+$it" }
+                                ?: if (isActive) "Active session" else "Tap to switch"
+                            ExpressiveSettingRow(
+                                title = label,
+                                subtitle = sub,
+                                icon = Icons.Rounded.Person,
+                                shape = PixelRadii.groupedRowShape(idx, totalRows),
+                                trailing = if (isActive) {
+                                    {
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = "Active",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                } else null,
+                                onClick = { if (!isActive) onSwitchAccount(acc.id) }
+                            )
+                        }
+                        ExpressiveSettingRow(
+                            title = "Add Telegram account",
+                            subtitle = "Sign in to another account",
+                            icon = Icons.Rounded.PersonAdd,
+                            shape = PixelRadii.groupedRowShape(savedAccounts.size, totalRows),
+                            onClick = onAddAccount
+                        )
+                    }
+                    Spacer(Modifier.height(18.dp))
+                }
+
+                // Quick Actions
                 item(key = "quick_actions") {
                     SettingsSectionHeader("Quick Actions")
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -229,8 +285,8 @@ fun SettingsHubScreen(
                             onClick = onOpenArchived
                         )
                         ExpressiveSettingRow(
-                            title = "Hidden chats",
-                            subtitle = "Biometric & privacy lock",
+                            title = "Hidden chats & Lock",
+                            subtitle = if (passcodeEnabled) "Passcode lock active" else "Set passcode lock",
                             icon = Icons.Rounded.Lock,
                             shape = PixelRadii.groupedRowShape(1, 3),
                             trailing = {
@@ -253,15 +309,15 @@ fun SettingsHubScreen(
                     Spacer(Modifier.height(20.dp))
                 }
 
-                // All 8 original pixelGram Settings categories
+                // All 8 pixelGram Settings categories
                 item(key = "pixelgram_settings") {
                     SettingsSectionHeader("pixelGram Settings")
                     val items = listOf(
-                        Triple(SettingsSubRoute.ACCOUNT, "Number, username, bio", Icons.Rounded.Person),
+                        Triple(SettingsSubRoute.ACCOUNT, "Number, username, accounts", Icons.Rounded.Person),
                         Triple(SettingsSubRoute.CHAT_SETTINGS, "Theme, accent, text size, dock", Icons.Rounded.Chat),
-                        Triple(SettingsSubRoute.PRIVACY, "Last seen, devices, passkeys", Icons.Rounded.Security),
-                        Triple(SettingsSubRoute.NOTIFICATIONS, "Sounds, calls, badges", Icons.Rounded.Notifications),
-                        Triple(SettingsSubRoute.DATA_STORAGE, "Live cache & media downloads", Icons.Rounded.Storage),
+                        Triple(SettingsSubRoute.PRIVACY, "Live privacy rules, devices, passcode", Icons.Rounded.Security),
+                        Triple(SettingsSubRoute.NOTIFICATIONS, "Live TDLib scopes & badges", Icons.Rounded.Notifications),
+                        Triple(SettingsSubRoute.DATA_STORAGE, "Live cache & auto-download", Icons.Rounded.Storage),
                         Triple(SettingsSubRoute.CHAT_FOLDERS, "Sort chats into folders", Icons.Rounded.Folder),
                         Triple(SettingsSubRoute.POWER_SAVING, "Battery threshold, animations", Icons.Rounded.Bolt),
                         Triple(SettingsSubRoute.LANGUAGE, selectedLanguage, Icons.Rounded.Language)
@@ -287,7 +343,6 @@ fun SettingsHubScreen(
                     Spacer(Modifier.height(20.dp))
                 }
 
-                // Sign out
                 item(key = "logout_section") {
                     ExpressiveSettingRow(
                         title = "Log out",
@@ -308,9 +363,14 @@ fun SettingsHubScreen(
 @Composable
 fun SettingsSubScreen(
     sub: SettingsSubRoute,
+    prefs: PixelPrefs,
     meName: String,
     meUsername: String,
     mePhone: String,
+    savedAccounts: List<SavedAccount>,
+    activeAccountId: Int,
+    onSwitchAccount: (Int) -> Unit,
+    onAddAccount: () -> Unit,
     isDark: Boolean,
     onToggleDark: () -> Unit,
     accent: PixelAccent,
@@ -328,6 +388,10 @@ fun SettingsSubScreen(
     onTerminateSession: suspend (Long) -> Boolean,
     onLoadStorageStats: suspend () -> StorageStatsItem?,
     onOptimizeStorage: suspend () -> Boolean,
+    onLoadPrivacyRules: suspend () -> PrivacyRulesState,
+    onSetPrivacyRule: suspend (String, String) -> Boolean,
+    onLoadNotificationScopes: suspend () -> NotificationScopesState,
+    onSetNotificationScope: suspend (String, Boolean) -> Boolean,
     onLogout: () -> Unit,
     onToast: (String) -> Unit,
     onBack: () -> Unit,
@@ -338,16 +402,33 @@ fun SettingsSubScreen(
     var sessions by remember { mutableStateOf<List<SessionItem>>(emptyList()) }
     var loadingSessions by remember { mutableStateOf(false) }
 
+    var privacyRules by remember { mutableStateOf(PrivacyRulesState()) }
+    var loadingPrivacy by remember { mutableStateOf(false) }
+
+    var notifScopes by remember { mutableStateOf(NotificationScopesState()) }
+    var loadingNotifs by remember { mutableStateOf(false) }
+
     var storageStats by remember { mutableStateOf<StorageStatsItem?>(null) }
     var loadingStorage by remember { mutableStateOf(false) }
     var optimizingStorage by remember { mutableStateOf(false) }
+
+    var showPasscodeDialog by remember { mutableStateOf(false) }
+    var passcodePin by remember { mutableStateOf(prefs.passcodePin) }
 
     LaunchedEffect(sub) {
         when (sub) {
             SettingsSubRoute.PRIVACY -> {
                 loadingSessions = true
+                loadingPrivacy = true
                 sessions = onLoadSessions()
                 loadingSessions = false
+                privacyRules = onLoadPrivacyRules()
+                loadingPrivacy = false
+            }
+            SettingsSubRoute.NOTIFICATIONS -> {
+                loadingNotifs = true
+                notifScopes = onLoadNotificationScopes()
+                loadingNotifs = false
             }
             SettingsSubRoute.DATA_STORAGE -> {
                 loadingStorage = true
@@ -363,7 +444,6 @@ fun SettingsSubScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        // M3E Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -391,18 +471,30 @@ fun SettingsSubScreen(
                     .weight(1f)
                     .padding(start = 4.dp)
             )
-            if (sub == SettingsSubRoute.PRIVACY || sub == SettingsSubRoute.DATA_STORAGE) {
+            if (sub == SettingsSubRoute.PRIVACY || sub == SettingsSubRoute.DATA_STORAGE || sub == SettingsSubRoute.NOTIFICATIONS) {
                 IconButton(
                     onClick = {
                         scope.launch {
-                            if (sub == SettingsSubRoute.PRIVACY) {
-                                loadingSessions = true
-                                sessions = onLoadSessions()
-                                loadingSessions = false
-                            } else {
-                                loadingStorage = true
-                                storageStats = onLoadStorageStats()
-                                loadingStorage = false
+                            when (sub) {
+                                SettingsSubRoute.PRIVACY -> {
+                                    loadingSessions = true
+                                    loadingPrivacy = true
+                                    sessions = onLoadSessions()
+                                    privacyRules = onLoadPrivacyRules()
+                                    loadingSessions = false
+                                    loadingPrivacy = false
+                                }
+                                SettingsSubRoute.NOTIFICATIONS -> {
+                                    loadingNotifs = true
+                                    notifScopes = onLoadNotificationScopes()
+                                    loadingNotifs = false
+                                }
+                                SettingsSubRoute.DATA_STORAGE -> {
+                                    loadingStorage = true
+                                    storageStats = onLoadStorageStats()
+                                    loadingStorage = false
+                                }
+                                else -> Unit
                             }
                         }
                     },
@@ -417,7 +509,6 @@ fun SettingsSubScreen(
             }
         }
 
-        // Rounded Sheet Surface
         Surface(
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(topStart = PixelRadii.SheetTop, topEnd = PixelRadii.SheetTop),
@@ -446,6 +537,32 @@ fun SettingsSubScreen(
                                     title = if (mePhone.isNotBlank()) "+$mePhone" else "Hidden",
                                     subtitle = "Phone number",
                                     shape = PixelRadii.groupedRowShape(2, 3)
+                                )
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            SettingsSectionHeader("Switch Account")
+                            val totalRows = savedAccounts.size + 1
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                savedAccounts.forEachIndexed { idx, acc ->
+                                    val active = acc.id == activeAccountId
+                                    ExpressiveSettingRow(
+                                        title = acc.name.ifBlank { if (active) meName else "Account ${acc.id + 1}" },
+                                        subtitle = acc.phone.takeIf { it.isNotBlank() }?.let { "+$it" }
+                                            ?: if (active) "Active" else "Tap to switch",
+                                        icon = Icons.Rounded.Person,
+                                        shape = PixelRadii.groupedRowShape(idx, totalRows),
+                                        trailing = if (active) {
+                                            { Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
+                                        } else null,
+                                        onClick = { if (!active) onSwitchAccount(acc.id) }
+                                    )
+                                }
+                                ExpressiveSettingRow(
+                                    title = "Add account",
+                                    subtitle = "Create a separate TDLib profile",
+                                    icon = Icons.Rounded.PersonAdd,
+                                    shape = PixelRadii.groupedRowShape(savedAccounts.size, totalRows),
+                                    onClick = onAddAccount
                                 )
                             }
                             Spacer(Modifier.height(20.dp))
@@ -553,26 +670,91 @@ fun SettingsSubScreen(
                         }
 
                         SettingsSubRoute.PRIVACY -> {
-                            var confirmSensitive by remember { mutableStateOf(true) }
+                            var confirmSensitive by remember { mutableStateOf(prefs.confirmSensitive) }
                             SettingsSectionHeader("Security")
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 ExpressiveSettingRow(
-                                    title = "Two-step verification",
-                                    shape = PixelRadii.groupedRowShape(0, 3),
-                                    trailing = { Text("Managed in Telegram", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                )
-                                ExpressiveSettingRow(
                                     title = "Passcode lock",
-                                    shape = PixelRadii.groupedRowShape(1, 3),
-                                    trailing = { Text("Off", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                                    subtitle = if (passcodePin.isNotEmpty()) "PIN enabled · tap to change or remove" else "Protect pixelGram on launch",
+                                    shape = PixelRadii.groupedRowShape(0, 2),
+                                    trailing = {
+                                        Text(
+                                            if (passcodePin.isNotEmpty()) "On" else "Off",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (passcodePin.isNotEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    },
+                                    onClick = { showPasscodeDialog = true }
                                 )
                                 ExpressiveSettingRow(
                                     title = "Confirm sensitive actions",
                                     subtitle = "Ask before security changes",
-                                    shape = PixelRadii.groupedRowShape(2, 3),
-                                    trailing = { Switch(checked = confirmSensitive, onCheckedChange = { confirmSensitive = it }) },
-                                    onClick = { confirmSensitive = !confirmSensitive }
+                                    shape = PixelRadii.groupedRowShape(1, 2),
+                                    trailing = {
+                                        Switch(
+                                            checked = confirmSensitive,
+                                            onCheckedChange = {
+                                                confirmSensitive = it
+                                                prefs.confirmSensitive = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        confirmSensitive = !confirmSensitive
+                                        prefs.confirmSensitive = confirmSensitive
+                                    }
                                 )
+                            }
+
+                            Spacer(Modifier.height(18.dp))
+                            SettingsSectionHeader("Privacy Rules (Live TDLib · Tap to cycle)")
+                            if (loadingPrivacy) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                                }
+                            } else {
+                                val pRows = listOf(
+                                    Triple("phone", "Phone number", privacyRules.phoneNumber),
+                                    Triple("status", "Last seen & online", privacyRules.lastSeen),
+                                    Triple("photo", "Profile photos", privacyRules.profilePhotos),
+                                    Triple("calls", "Calls", privacyRules.calls)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    pRows.forEachIndexed { idx, (key, label, value) ->
+                                        ExpressiveSettingRow(
+                                            title = label,
+                                            shape = PixelRadii.groupedRowShape(idx, pRows.size),
+                                            trailing = {
+                                                Text(
+                                                    text = value,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.primary
+                                                )
+                                            },
+                                            onClick = {
+                                                val next = nextPrivacyLevel(value)
+                                                scope.launch {
+                                                    val ok = onSetPrivacyRule(key, next)
+                                                    if (ok) {
+                                                        privacyRules = when (key) {
+                                                            "phone" -> privacyRules.copy(phoneNumber = next)
+                                                            "status" -> privacyRules.copy(lastSeen = next)
+                                                            "photo" -> privacyRules.copy(profilePhotos = next)
+                                                            else -> privacyRules.copy(calls = next)
+                                                        }
+                                                        onToast("$label set to $next")
+                                                    } else {
+                                                        onToast("Could not update $label")
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
                             Spacer(Modifier.height(18.dp))
@@ -627,54 +809,120 @@ fun SettingsSubScreen(
                                     }
                                 }
                             }
-
-                            Spacer(Modifier.height(18.dp))
-                            SettingsSectionHeader("Privacy")
-                            val pRows = listOf(
-                                "Phone number" to "Nobody",
-                                "Last seen & online" to "Everybody",
-                                "Profile photos" to "Everybody",
-                                "Calls" to "Everybody"
-                            )
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                pRows.forEachIndexed { idx, (k, v) ->
-                                    ExpressiveSettingRow(
-                                        title = k,
-                                        shape = PixelRadii.groupedRowShape(idx, pRows.size),
-                                        trailing = { Text(v, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                                    )
-                                }
-                            }
                         }
 
                         SettingsSubRoute.NOTIFICATIONS -> {
-                            val map = remember {
-                                mutableStateMapOf(
-                                    "Private Chats" to true,
-                                    "Groups" to true,
-                                    "Channels" to true,
-                                    "Show Badge Icon" to true,
-                                    "Include Muted Chats" to false
-                                )
-                            }
-                            val keys = map.keys.toList()
-                            SettingsSectionHeader("Notifications")
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                keys.forEachIndexed { idx, k ->
-                                    val v = map[k] ?: false
+                            var showBadge by remember { mutableStateOf(prefs.showBadgeIcon) }
+                            var includeMuted by remember { mutableStateOf(prefs.includeMutedChats) }
+                            SettingsSectionHeader("Telegram Scopes (Live TDLib)")
+                            if (loadingNotifs) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     ExpressiveSettingRow(
-                                        title = k,
-                                        shape = PixelRadii.groupedRowShape(idx, keys.size),
-                                        trailing = { Switch(checked = v, onCheckedChange = { map[k] = it }) },
-                                        onClick = { map[k] = !v }
+                                        title = "Private Chats",
+                                        shape = PixelRadii.groupedRowShape(0, 3),
+                                        trailing = {
+                                            Switch(
+                                                checked = notifScopes.privateChats,
+                                                onCheckedChange = { enabled ->
+                                                    notifScopes = notifScopes.copy(privateChats = enabled)
+                                                    scope.launch { onSetNotificationScope("private", enabled) }
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            val next = !notifScopes.privateChats
+                                            notifScopes = notifScopes.copy(privateChats = next)
+                                            scope.launch { onSetNotificationScope("private", next) }
+                                        }
+                                    )
+                                    ExpressiveSettingRow(
+                                        title = "Groups",
+                                        shape = PixelRadii.groupedRowShape(1, 3),
+                                        trailing = {
+                                            Switch(
+                                                checked = notifScopes.groups,
+                                                onCheckedChange = { enabled ->
+                                                    notifScopes = notifScopes.copy(groups = enabled)
+                                                    scope.launch { onSetNotificationScope("group", enabled) }
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            val next = !notifScopes.groups
+                                            notifScopes = notifScopes.copy(groups = next)
+                                            scope.launch { onSetNotificationScope("group", next) }
+                                        }
+                                    )
+                                    ExpressiveSettingRow(
+                                        title = "Channels",
+                                        shape = PixelRadii.groupedRowShape(2, 3),
+                                        trailing = {
+                                            Switch(
+                                                checked = notifScopes.channels,
+                                                onCheckedChange = { enabled ->
+                                                    notifScopes = notifScopes.copy(channels = enabled)
+                                                    scope.launch { onSetNotificationScope("channel", enabled) }
+                                                }
+                                            )
+                                        },
+                                        onClick = {
+                                            val next = !notifScopes.channels
+                                            notifScopes = notifScopes.copy(channels = next)
+                                            scope.launch { onSetNotificationScope("channel", next) }
+                                        }
                                     )
                                 }
+                            }
+                            Spacer(Modifier.height(18.dp))
+                            SettingsSectionHeader("Badges & Counter")
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                ExpressiveSettingRow(
+                                    title = "Show Badge Icon",
+                                    shape = PixelRadii.groupedRowShape(0, 2),
+                                    trailing = {
+                                        Switch(
+                                            checked = showBadge,
+                                            onCheckedChange = {
+                                                showBadge = it
+                                                prefs.showBadgeIcon = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        showBadge = !showBadge
+                                        prefs.showBadgeIcon = showBadge
+                                    }
+                                )
+                                ExpressiveSettingRow(
+                                    title = "Include Muted Chats",
+                                    shape = PixelRadii.groupedRowShape(1, 2),
+                                    trailing = {
+                                        Switch(
+                                            checked = includeMuted,
+                                            onCheckedChange = {
+                                                includeMuted = it
+                                                prefs.includeMutedChats = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        includeMuted = !includeMuted
+                                        prefs.includeMutedChats = includeMuted
+                                    }
+                                )
                             }
                         }
 
                         SettingsSubRoute.DATA_STORAGE -> {
-                            var wifi by remember { mutableStateOf(true) }
-                            var mobile by remember { mutableStateOf(true) }
+                            var wifi by remember { mutableStateOf(prefs.autoDownloadWifi) }
+                            var mobile by remember { mutableStateOf(prefs.autoDownloadMobile) }
                             SettingsSectionHeader("Live TDLib Storage")
                             if (loadingStorage) {
                                 Box(
@@ -726,55 +974,63 @@ fun SettingsSubScreen(
                                 ExpressiveSettingRow(
                                     title = "Mobile data",
                                     shape = PixelRadii.groupedRowShape(0, 2),
-                                    trailing = { Switch(checked = mobile, onCheckedChange = { mobile = it }) },
-                                    onClick = { mobile = !mobile }
+                                    trailing = {
+                                        Switch(
+                                            checked = mobile,
+                                            onCheckedChange = {
+                                                mobile = it
+                                                prefs.autoDownloadMobile = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        mobile = !mobile
+                                        prefs.autoDownloadMobile = mobile
+                                    }
                                 )
                                 ExpressiveSettingRow(
                                     title = "Wi-Fi",
                                     shape = PixelRadii.groupedRowShape(1, 2),
-                                    trailing = { Switch(checked = wifi, onCheckedChange = { wifi = it }) },
-                                    onClick = { wifi = !wifi }
+                                    trailing = {
+                                        Switch(
+                                            checked = wifi,
+                                            onCheckedChange = {
+                                                wifi = it
+                                                prefs.autoDownloadWifi = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        wifi = !wifi
+                                        prefs.autoDownloadWifi = wifi
+                                    }
                                 )
                             }
                         }
 
                         SettingsSubRoute.CHAT_FOLDERS -> {
-                            var allOn by remember { mutableStateOf(true) }
-                            var mentionsOn by remember { mutableStateOf(false) }
                             SettingsSectionHeader("Synced Telegram Folders")
                             val displayFolders = if (folderNames.isEmpty()) listOf("All", "Unread") else folderNames
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 displayFolders.forEachIndexed { idx, fname ->
                                     ExpressiveSettingRow(
                                         title = fname,
-                                        subtitle = if (fname == "All" || fname == "Unread") "Built-in filter" else "Cloud Telegram folder",
+                                        subtitle = if (fname in setOf("All", "Unread", "Personal", "Groups", "Channels", "Bots")) {
+                                            "Built-in filter"
+                                        } else {
+                                            "Cloud Telegram folder"
+                                        },
                                         icon = Icons.Rounded.Folder,
                                         shape = PixelRadii.groupedRowShape(idx, displayFolders.size)
                                     )
                                 }
                             }
-                            Spacer(Modifier.height(18.dp))
-                            SettingsSectionHeader("Folder Options")
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                ExpressiveSettingRow(
-                                    title = "Show All Chats tab",
-                                    shape = PixelRadii.groupedRowShape(0, 2),
-                                    trailing = { Switch(checked = allOn, onCheckedChange = { allOn = it }) },
-                                    onClick = { allOn = !allOn }
-                                )
-                                ExpressiveSettingRow(
-                                    title = "Unread mentions badge",
-                                    shape = PixelRadii.groupedRowShape(1, 2),
-                                    trailing = { Switch(checked = mentionsOn, onCheckedChange = { mentionsOn = it }) },
-                                    onClick = { mentionsOn = !mentionsOn }
-                                )
-                            }
                         }
 
                         SettingsSubRoute.POWER_SAVING -> {
-                            var threshold by remember { mutableFloatStateOf(10f) }
-                            var stickers by remember { mutableStateOf(true) }
-                            var autoplay by remember { mutableStateOf(true) }
+                            var threshold by remember { mutableFloatStateOf(prefs.powerThreshold) }
+                            var stickers by remember { mutableStateOf(prefs.animatedStickers) }
+                            var autoplay by remember { mutableStateOf(prefs.autoplayVideos) }
                             SettingsSectionHeader(
                                 "Battery threshold · ${if (threshold.roundToInt() == 0) "Off" else "Below ${threshold.roundToInt()}%"}"
                             )
@@ -786,7 +1042,10 @@ fun SettingsSubScreen(
                                 Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
                                     Slider(
                                         value = threshold,
-                                        onValueChange = { threshold = it },
+                                        onValueChange = {
+                                            threshold = it
+                                            prefs.powerThreshold = it
+                                        },
                                         valueRange = 0f..50f,
                                         steps = 9
                                     )
@@ -798,14 +1057,36 @@ fun SettingsSubScreen(
                                 ExpressiveSettingRow(
                                     title = "Animated Stickers",
                                     shape = PixelRadii.groupedRowShape(0, 2),
-                                    trailing = { Switch(checked = stickers, onCheckedChange = { stickers = it }) },
-                                    onClick = { stickers = !stickers }
+                                    trailing = {
+                                        Switch(
+                                            checked = stickers,
+                                            onCheckedChange = {
+                                                stickers = it
+                                                prefs.animatedStickers = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        stickers = !stickers
+                                        prefs.animatedStickers = stickers
+                                    }
                                 )
                                 ExpressiveSettingRow(
                                     title = "Autoplay Videos",
                                     shape = PixelRadii.groupedRowShape(1, 2),
-                                    trailing = { Switch(checked = autoplay, onCheckedChange = { autoplay = it }) },
-                                    onClick = { autoplay = !autoplay }
+                                    trailing = {
+                                        Switch(
+                                            checked = autoplay,
+                                            onCheckedChange = {
+                                                autoplay = it
+                                                prefs.autoplayVideos = it
+                                            }
+                                        )
+                                    },
+                                    onClick = {
+                                        autoplay = !autoplay
+                                        prefs.autoplayVideos = autoplay
+                                    }
                                 )
                             }
                         }
@@ -833,6 +1114,51 @@ fun SettingsSubScreen(
                 }
             }
         }
+    }
+
+    if (showPasscodeDialog) {
+        var pinInput by remember { mutableStateOf(passcodePin) }
+        AlertDialog(
+            onDismissRequest = { showPasscodeDialog = false },
+            title = { Text("Passcode Lock") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Enter a 4-digit PIN to lock pixelGram on startup, or leave empty to disable.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = pinInput,
+                        onValueChange = { pinInput = it.filter(Char::isDigit).take(6) },
+                        label = { Text("PIN (4–6 digits)") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (pinInput.isEmpty() || pinInput.length >= 4) {
+                            passcodePin = pinInput
+                            prefs.passcodePin = pinInput
+                            showPasscodeDialog = false
+                            onToast(if (pinInput.isEmpty()) "Passcode lock disabled" else "Passcode lock enabled")
+                        } else {
+                            onToast("Enter at least 4 digits")
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPasscodeDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
