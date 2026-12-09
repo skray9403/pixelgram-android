@@ -91,6 +91,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -185,6 +186,30 @@ private fun openLocalFile(context: Context, path: String, mimeType: String?, onE
 
 private val LINK_REGEX = Regex("https?://[\\w\\-._~:/?#\\[\\]@!$&'()*+,;=%]+", RegexOption.IGNORE_CASE)
 
+@Stable
+private class ChatThreadOverlayState {
+    var showTopMenu by mutableStateOf(false)
+    var showStickerSheet by mutableStateOf(false)
+    var forwardMsg by mutableStateOf<ChatMessage?>(null)
+    var showScheduleSheet by mutableStateOf(false)
+    var scheduledMessages by mutableStateOf<List<ChatMessage>>(emptyList())
+    var showJumpDateDialog by mutableStateOf(false)
+    var showForumSheet by mutableStateOf(false)
+    var forumTopics by mutableStateOf<List<ForumTopicItem>>(emptyList())
+    var activeTopicId by mutableIntStateOf(0)
+    var activeTopicName by mutableStateOf("")
+    var showAdminSheet by mutableStateOf(false)
+    var showFormatBar by mutableStateOf(false)
+    var selfDestructSec by mutableIntStateOf(0)
+    var chatAutoDeleteSec by mutableIntStateOf(0)
+    var showTimerDialog by mutableStateOf(false)
+    var inspectedSender by mutableStateOf<ChatMessage?>(null)
+    var inlineBotResults by mutableStateOf<InlineBotResultsItem?>(null)
+    var videoPreview by mutableStateOf<Pair<String, String>?>(null)
+    var docPreview by mutableStateOf<Triple<String, String, String?>?>(null)
+    var infoMsg by mutableStateOf<ChatMessage?>(null)
+}
+
 @OptIn(
     ExperimentalMaterial3Api::class,
     ExperimentalMaterial3ExpressiveApi::class,
@@ -215,30 +240,12 @@ fun ChatThreadScreen(
     onSendRichOrScheduled: ((String, ChatMessage?, Int, Int) -> Unit)? = null
 ) {
     val scope = rememberCoroutineScope()
-    var showTopMenu by remember { mutableStateOf(false) }
-    var showStickerSheet by remember { mutableStateOf(false) }
-    var forwardMsg by remember { mutableStateOf<ChatMessage?>(null) }
-    var showScheduleSheet by remember { mutableStateOf(false) }
-    var scheduledMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
-    var showJumpDateDialog by remember { mutableStateOf(false) }
-    var showForumSheet by remember { mutableStateOf(false) }
-    var forumTopics by remember { mutableStateOf<List<ForumTopicItem>>(emptyList()) }
-    var activeTopicId by remember { mutableIntStateOf(0) }
-    var activeTopicName by remember { mutableStateOf("") }
-    var showAdminSheet by remember { mutableStateOf(false) }
-    var showFormatBar by remember { mutableStateOf(false) }
-    var selfDestructSec by remember { mutableIntStateOf(0) }
-    var chatAutoDeleteSec by remember(chat.chatIdLong) { mutableIntStateOf(0) }
-    var showTimerDialog by remember { mutableStateOf(false) }
-    var inspectedSender by remember { mutableStateOf<ChatMessage?>(null) }
+    val ui = remember(chat.chatIdLong) { ChatThreadOverlayState() }
     LaunchedEffect(chat.chatIdLong, td) {
         if (td != null && chat.chatIdLong != 0L) {
-            chatAutoDeleteSec = TdBridgeExtras.getChatAutoDeleteTimer(td, chat.chatIdLong)
+            ui.chatAutoDeleteSec = TdBridgeExtras.getChatAutoDeleteTimer(td, chat.chatIdLong)
         }
     }
-    var inlineBotResults by remember { mutableStateOf<InlineBotResultsItem?>(null) }
-    var videoPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var docPreview by remember { mutableStateOf<Triple<String, String, String?>?>(null) }
 
     val context = LocalContext.current
     var pendingCameraFile by remember { mutableStateOf<File?>(null) }
@@ -250,9 +257,9 @@ fun ChatThreadScreen(
                 val cleanPath = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     MediaSanitizer.sanitizeImageFile(context, file.absolutePath)
                 }
-                val sent = TdBridgeExtras.sendPhotoWithSelfDestruct(td, chat.chatIdLong, cleanPath, "", selfDestructSec)
-                onToast(if (sent) (if (selfDestructSec != 0) "Self-destruct photo sent" else "Photo sent") else "Failed to send photo")
-                selfDestructSec = 0
+                val sent = TdBridgeExtras.sendPhotoWithSelfDestruct(td, chat.chatIdLong, cleanPath, "", ui.selfDestructSec)
+                onToast(if (sent) (if (ui.selfDestructSec != 0) "Self-destruct photo sent" else "Photo sent") else "Failed to send photo")
+                ui.selfDestructSec = 0
             }
         }
     }
@@ -308,9 +315,9 @@ fun ChatThreadScreen(
         val m = Regex("^@([A-Za-z0-9_]{3,})\\s+(.+)$").find(composerText.trim())
         if (m != null && td != null && chat.chatIdLong != 0L) {
             kotlinx.coroutines.delay(350)
-            inlineBotResults = TdBridgeExtras.queryInlineBot(td, m.groupValues[1], chat.chatIdLong, m.groupValues[2])
+            ui.inlineBotResults = TdBridgeExtras.queryInlineBot(td, m.groupValues[1], chat.chatIdLong, m.groupValues[2])
         } else {
-            inlineBotResults = null
+            ui.inlineBotResults = null
         }
     }
     val listState = rememberLazyListState()
@@ -421,7 +428,6 @@ fun ChatThreadScreen(
 
     var replyingTo by remember { mutableStateOf<ChatMessage?>(null) }
     var contextMsg by remember { mutableStateOf<ChatMessage?>(null) }
-    var infoMsg by remember { mutableStateOf<ChatMessage?>(null) }
     var viewerPhotoPath by remember { mutableStateOf<String?>(null) }
 
     val latestOutgoingIndex = remember(messages) {
@@ -537,13 +543,13 @@ fun ChatThreadScreen(
                 }
 
                 IconButton(
-                    onClick = { showTimerDialog = true },
+                    onClick = { ui.showTimerDialog = true },
                     modifier = Modifier.bouncyPress(0.90f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Timer,
                         contentDescription = "Disappearing & media timers",
-                        tint = if (chatAutoDeleteSec > 0 || selfDestructSec != 0) {
+                        tint = if (ui.chatAutoDeleteSec > 0 || ui.selfDestructSec != 0) {
                             MaterialTheme.colorScheme.primary
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -562,7 +568,7 @@ fun ChatThreadScreen(
                 }
                 Box {
                     IconButton(
-                        onClick = { showTopMenu = true },
+                        onClick = { ui.showTopMenu = true },
                         modifier = Modifier.bouncyPress(0.90f)
                     ) {
                         Icon(
@@ -571,25 +577,25 @@ fun ChatThreadScreen(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    DropdownMenu(expanded = showTopMenu, onDismissRequest = { showTopMenu = false }) {
+                    DropdownMenu(expanded = ui.showTopMenu, onDismissRequest = { ui.showTopMenu = false }) {
                         DropdownMenuItem(
                             text = { Text("Chat info & shared media") },
                             leadingIcon = { Icon(Icons.Rounded.Info, null) },
-                            onClick = { showTopMenu = false; onOpenProfile() }
+                            onClick = { ui.showTopMenu = false; onOpenProfile() }
                         )
                         DropdownMenuItem(
                             text = { Text("Camera photo") },
                             leadingIcon = { Icon(Icons.Rounded.CameraAlt, null) },
-                            onClick = { showTopMenu = false; launchCameraCapture("photo") }
+                            onClick = { ui.showTopMenu = false; launchCameraCapture("photo") }
                         )
                         DropdownMenuItem(
                             text = { Text("Record video note") },
                             leadingIcon = { Icon(Icons.Rounded.Videocam, null) },
-                            onClick = { showTopMenu = false; launchCameraCapture("videonote") }
+                            onClick = { ui.showTopMenu = false; launchCameraCapture("videonote") }
                         )
                         DropdownMenuItem(
                             text = {
-                                val label = when (selfDestructSec) {
+                                val label = when (ui.selfDestructSec) {
                                     -1 -> "Self-destruct: View Once"
                                     5 -> "Self-destruct: 5s"
                                     10 -> "Self-destruct: 10s"
@@ -599,14 +605,14 @@ fun ChatThreadScreen(
                             },
                             leadingIcon = { Icon(Icons.Rounded.Timer, null) },
                             onClick = {
-                                selfDestructSec = when (selfDestructSec) {
+                                ui.selfDestructSec = when (ui.selfDestructSec) {
                                     0 -> -1
                                     -1 -> 5
                                     5 -> 10
                                     else -> 0
                                 }
                                 onToast(
-                                    when (selfDestructSec) {
+                                    when (ui.selfDestructSec) {
                                         -1 -> "Next camera photo: View Once"
                                         5 -> "Next camera photo: 5s timer"
                                         10 -> "Next camera photo: 10s timer"
@@ -619,32 +625,32 @@ fun ChatThreadScreen(
                             text = { Text("Schedule message") },
                             leadingIcon = { Icon(Icons.Rounded.Schedule, null) },
                             onClick = {
-                                showTopMenu = false
+                                ui.showTopMenu = false
                                 if (td != null && chat.chatIdLong != 0L) {
                                     scope.launch {
-                                        scheduledMessages = TdBridgeExtras.loadScheduledMessages(td, chat.chatIdLong, tdFiles)
+                                        ui.scheduledMessages = TdBridgeExtras.loadScheduledMessages(td, chat.chatIdLong, tdFiles)
                                     }
                                 }
-                                showScheduleSheet = true
+                                ui.showScheduleSheet = true
                             }
                         )
                         DropdownMenuItem(
                             text = { Text("Jump to date") },
                             leadingIcon = { Icon(Icons.Rounded.CalendarMonth, null) },
-                            onClick = { showTopMenu = false; showJumpDateDialog = true }
+                            onClick = { ui.showTopMenu = false; ui.showJumpDateDialog = true }
                         )
                         if (chat.kind == ChatKind.Group || chat.isForum) {
                             DropdownMenuItem(
                                 text = { Text("Forum topics") },
                                 leadingIcon = { Icon(Icons.Rounded.Forum, null) },
                                 onClick = {
-                                    showTopMenu = false
+                                    ui.showTopMenu = false
                                     if (td != null && chat.chatIdLong != 0L) {
                                         scope.launch {
-                                            forumTopics = TdBridgeExtras.loadForumTopics(td, chat.chatIdLong)
+                                            ui.forumTopics = TdBridgeExtras.loadForumTopics(td, chat.chatIdLong)
                                         }
                                     }
-                                    showForumSheet = true
+                                    ui.showForumSheet = true
                                 }
                             )
                         }
@@ -652,7 +658,7 @@ fun ChatThreadScreen(
                             DropdownMenuItem(
                                 text = { Text("Admin panel & member tags") },
                                 leadingIcon = { Icon(Icons.Rounded.AdminPanelSettings, null) },
-                                onClick = { showTopMenu = false; showAdminSheet = true }
+                                onClick = { ui.showTopMenu = false; ui.showAdminSheet = true }
                             )
                         }
                     }
@@ -752,7 +758,7 @@ fun ChatThreadScreen(
                                     quotedMessage = quotedMsg,
                                     chatTitle = chat.name,
                                     isGroupChat = chat.kind == ChatKind.Group || chat.kind == ChatKind.Channel || chat.isForum,
-                                    onSenderClick = { inspectedSender = it },
+                                    onSenderClick = { ui.inspectedSender = it },
                                     resolvedMediaPath = resolvedPhotoPath,
                                     clusteredTop = clusteredTop,
                                     clusteredBottom = clusteredBottom,
@@ -777,9 +783,9 @@ fun ChatThreadScreen(
                                         val path = resolvedPhotoPath
                                         if (!path.isNullOrBlank() && File(path).exists()) {
                                             if (msg.mediaKind == "video") {
-                                                videoPreview = path to (msg.fileName ?: "Video")
+                                                ui.videoPreview = path to (msg.fileName ?: "Video")
                                             } else {
-                                                docPreview = Triple(path, msg.fileName ?: "Document", msg.mimeType)
+                                                ui.docPreview = Triple(path, msg.fileName ?: "Document", msg.mimeType)
                                             }
                                         } else if (msg.mediaFileId > 0) {
                                             onDownloadFile(msg.mediaFileId)
@@ -905,7 +911,7 @@ fun ChatThreadScreen(
                                 }
 
                                 IconButton(
-                                    onClick = { showStickerSheet = true },
+                                    onClick = { ui.showStickerSheet = true },
                                     modifier = Modifier.size(38.dp).bouncyPress(0.90f)
                                 ) {
                                     Icon(
@@ -916,13 +922,13 @@ fun ChatThreadScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { showFormatBar = !showFormatBar },
+                                    onClick = { ui.showFormatBar = !ui.showFormatBar },
                                     modifier = Modifier.size(36.dp).bouncyPress(0.90f)
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.TextFormat,
                                         contentDescription = "Formatting",
-                                        tint = if (showFormatBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        tint = if (ui.showFormatBar) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -1004,7 +1010,7 @@ fun ChatThreadScreen(
                                             isRecording -> finishVoiceRecording(send = true)
                                             hasText -> {
                                                 if (onSendRichOrScheduled != null) {
-                                                    onSendRichOrScheduled(composerText.trim(), replyingTo, 0, activeTopicId)
+                                                    onSendRichOrScheduled(composerText.trim(), replyingTo, 0, ui.activeTopicId)
                                                 } else {
                                                     onSend(composerText.trim(), replyingTo)
                                                 }
@@ -1179,7 +1185,7 @@ fun ChatThreadScreen(
                                     icon = Icons.AutoMirrored.Rounded.Forward,
                                     label = "Forward",
                                     onClick = {
-                                        forwardMsg = msg
+                                        ui.forwardMsg = msg
                                         contextMsg = null
                                     }
                                 )
@@ -1196,7 +1202,7 @@ fun ChatThreadScreen(
                                     icon = Icons.Rounded.Info,
                                     label = "Message info",
                                     onClick = {
-                                        infoMsg = msg
+                                        ui.infoMsg = msg
                                         contextMsg = null
                                     }
                                 )
@@ -1220,217 +1226,23 @@ fun ChatThreadScreen(
             }
         }
 
-        // Message Info Modal Bottom Sheet
-        infoMsg?.let { msg ->
-            ModalBottomSheet(
-                onDismissRequest = { infoMsg = null },
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                shape = RoundedCornerShape(topStart = PixelRadii.SheetTop, topEnd = PixelRadii.SheetTop)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Message Info",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = msg.text,
-                            style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(14.dp)
-                        )
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Sent / Received", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(msg.time.ifBlank { "Just now" }, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Status", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            if (msg.isRead) "Read" else "Delivered",
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
-            }
-        }
-
-        if (showTimerDialog) {
-            ChatTimerDialog(
-                chatAutoDeleteSec = chatAutoDeleteSec,
-                selfDestructSec = selfDestructSec,
-                onSelectAutoDelete = { sec, label ->
-                    if (td != null && chat.chatIdLong != 0L) {
-                        scope.launch {
-                            val ok = TdBridgeExtras.setChatAutoDeleteTimer(td, chat.chatIdLong, sec)
-                            if (ok) {
-                                chatAutoDeleteSec = sec
-                                onToast(if (sec == 0) "Auto-delete turned off" else "Auto-delete set to $label")
-                            } else {
-                                onToast("Could not update chat timer")
-                            }
-                        }
-                    }
-                },
-                onSelectSelfDestruct = { sec, label ->
-                    selfDestructSec = sec
-                    onToast(if (sec == 0) "Self-destruct media off" else "Next photo timer: $label")
-                },
-                onDismiss = { showTimerDialog = false }
-            )
-        }
-
-        inspectedSender?.let { sm ->
-            SenderDetailsDialog(
-                message = sm,
-                onCopy = { copyText ->
-                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
-                    onToast("Copied $copyText")
-                    inspectedSender = null
-                },
-                onDismiss = { inspectedSender = null }
-            )
-        }
-
-        if (showStickerSheet && td != null) {
-            StickerGifSheet(
-                td = td,
-                files = tdFiles,
-                onSendSticker = { st ->
-                    scope.launch {
-                        val ok = TdBridgeExtras.sendSticker(td, chat.chatIdLong, st.fileId, st.width, st.height, st.emoji)
-                        if (!ok) onToast("Failed to send sticker")
-                    }
-                },
-                onSendAnimation = { anim ->
-                    scope.launch {
-                        val ok = TdBridgeExtras.sendAnimation(td, chat.chatIdLong, anim.fileId, anim.duration, anim.width, anim.height)
-                        if (!ok) onToast("Failed to send GIF")
-                    }
-                },
-                onInsertEmoji = { em -> onComposerChange(composerText + em) },
-                onDismiss = { showStickerSheet = false }
-            )
-        }
-
-        forwardMsg?.let { msgToFwd ->
-            ForwardChatSheet(
-                chats = allChats,
-                onSelectChat = { target ->
-                    if (td != null && target.chatIdLong != 0L && chat.chatIdLong != 0L) {
-                        scope.launch {
-                            val ok = TdBridgeExtras.forwardMessages(td, target.chatIdLong, chat.chatIdLong, longArrayOf(msgToFwd.msgIdLong))
-                            onToast(if (ok) "Forwarded to ${target.name}" else "Forward failed")
-                        }
-                    } else {
-                        onToast("Forwarded to ${target.name}")
-                    }
-                    forwardMsg = null
-                },
-                onDismiss = { forwardMsg = null }
-            )
-        }
-
-        if (showScheduleSheet) {
-            ScheduleMessageSheet(
-                scheduledMessages = scheduledMessages,
-                onScheduleAtEpoch = { epochSec ->
-                    val textToSend = composerText.trim()
-                    if (textToSend.isBlank()) {
-                        onToast("Type a message first to schedule")
-                    } else if (onSendRichOrScheduled != null) {
-                        onSendRichOrScheduled(textToSend, replyingTo, epochSec, activeTopicId)
-                        replyingTo = null
-                        onToast("Message scheduled")
-                    }
-                },
-                onDeleteScheduled = { msgId ->
-                    if (td != null && chat.chatIdLong != 0L) {
-                        scope.launch {
-                            TdBridge.deleteMessages(td, chat.chatIdLong, longArrayOf(msgId))
-                            scheduledMessages = scheduledMessages.filterNot { it.msgIdLong == msgId }
-                            onToast("Scheduled message cancelled")
-                        }
-                    }
-                },
-                onDismiss = { showScheduleSheet = false }
-            )
-        }
-
-        if (showJumpDateDialog) {
-            JumpToDateDialog(
-                onPickEpochSeconds = { epoch ->
-                    if (td != null && chat.chatIdLong != 0L) {
-                        scope.launch {
-                            val foundId = TdBridgeExtras.findMessageByDate(td, chat.chatIdLong, epoch)
-                            val idx = messages.indexOfFirst { it.msgIdLong == foundId }
-                            if (idx >= 0) {
-                                listState.animateScrollToItem(idx)
-                                onToast("Jumped to date")
-                            } else if (foundId != null) {
-                                onToast("Found message #$foundId for that date")
-                            } else {
-                                onToast("No messages found for that date")
-                            }
-                        }
-                    }
-                },
-                onDismiss = { showJumpDateDialog = false }
-            )
-        }
-
-        if (showForumSheet) {
-            ForumTopicsSheet(
-                topics = forumTopics,
-                activeTopicId = activeTopicId,
-                onSelectTopic = { tid, tname ->
-                    activeTopicId = tid
-                    activeTopicName = tname
-                },
-                onDismiss = { showForumSheet = false }
-            )
-        }
-
-        if (showAdminSheet && td != null && chat.chatIdLong != 0L) {
-            AdminPanelSheet(
-                td = td,
-                chatId = chat.chatIdLong,
-                currentTitle = chat.name,
-                onToast = onToast,
-                onDismiss = { showAdminSheet = false }
-            )
-        }
-
-        videoPreview?.let { (vPath, vTitle) ->
-            InAppVideoViewerDialog(
-                filePath = vPath,
-                title = vTitle,
-                onOpenExternal = { openLocalFile(context, vPath, "video/mp4", onToast) },
-                onDismiss = { videoPreview = null }
-            )
-        }
-
-        docPreview?.let { (dPath, dName, dMime) ->
-            InAppDocumentPreviewDialog(
-                filePath = dPath,
-                fileName = dName,
-                onOpenExternal = { openLocalFile(context, dPath, dMime, onToast) },
-                onDismiss = { docPreview = null }
-            )
-        }
+        ChatThreadOverlays(
+            ui = ui,
+            chat = chat,
+            messages = messages,
+            td = td,
+            tdFiles = tdFiles,
+            allChats = allChats,
+            composerText = composerText,
+            replyingTo = replyingTo,
+            onClearReply = { replyingTo = null },
+            onComposerChange = onComposerChange,
+            onSendRichOrScheduled = onSendRichOrScheduled,
+            onScrollToIndex = { idx -> scope.launch { listState.animateScrollToItem(idx) } },
+            onCopyText = { txt -> clipboard.setText(AnnotatedString(txt)) },
+            onToast = onToast,
+            context = context
+        )
     }
 }
 
@@ -2138,4 +1950,230 @@ private fun SenderDetailsDialog(
             TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
+}
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChatThreadOverlays(
+    ui: ChatThreadOverlayState,
+    chat: ChatItem,
+    messages: List<ChatMessage>,
+    td: TdClient?,
+    tdFiles: Map<Int, String>,
+    allChats: List<ChatItem>,
+    composerText: String,
+    replyingTo: ChatMessage?,
+    onClearReply: () -> Unit,
+    onComposerChange: (String) -> Unit,
+    onSendRichOrScheduled: ((String, ChatMessage?, Int, Int) -> Unit)?,
+    onScrollToIndex: (Int) -> Unit,
+    onCopyText: (String) -> Unit,
+    onToast: (String) -> Unit,
+    context: Context
+) {
+    val scope = rememberCoroutineScope()
+
+    ui.infoMsg?.let { msg ->
+        ModalBottomSheet(
+            onDismissRequest = { ui.infoMsg = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            shape = RoundedCornerShape(topStart = PixelRadii.SheetTop, topEnd = PixelRadii.SheetTop)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text("Message Info", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(msg.text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(14.dp))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Sent / Received", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(msg.time.ifBlank { "Just now" }, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Status", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        if (msg.isRead) "Read" else "Delivered",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+    }
+
+    if (ui.showTimerDialog) {
+        ChatTimerDialog(
+            chatAutoDeleteSec = ui.chatAutoDeleteSec,
+            selfDestructSec = ui.selfDestructSec,
+            onSelectAutoDelete = { sec, label ->
+                if (td != null && chat.chatIdLong != 0L) {
+                    scope.launch {
+                        val ok = TdBridgeExtras.setChatAutoDeleteTimer(td, chat.chatIdLong, sec)
+                        if (ok) {
+                            ui.chatAutoDeleteSec = sec
+                            onToast(if (sec == 0) "Auto-delete turned off" else "Auto-delete set to $label")
+                        } else {
+                            onToast("Could not update chat timer")
+                        }
+                    }
+                }
+            },
+            onSelectSelfDestruct = { sec, label ->
+                ui.selfDestructSec = sec
+                onToast(if (sec == 0) "Self-destruct media off" else "Next photo timer: $label")
+            },
+            onDismiss = { ui.showTimerDialog = false }
+        )
+    }
+
+    ui.inspectedSender?.let { sm ->
+        SenderDetailsDialog(
+            message = sm,
+            onCopy = { copyText ->
+                onCopyText(copyText)
+                onToast("Copied $copyText")
+                ui.inspectedSender = null
+            },
+            onDismiss = { ui.inspectedSender = null }
+        )
+    }
+
+    if (ui.showStickerSheet && td != null) {
+        StickerGifSheet(
+            td = td,
+            files = tdFiles,
+            onSendSticker = { st ->
+                scope.launch {
+                    val ok = TdBridgeExtras.sendSticker(td, chat.chatIdLong, st.fileId, st.width, st.height, st.emoji)
+                    if (!ok) onToast("Failed to send sticker")
+                }
+            },
+            onSendAnimation = { anim ->
+                scope.launch {
+                    val ok = TdBridgeExtras.sendAnimation(td, chat.chatIdLong, anim.fileId, anim.duration, anim.width, anim.height)
+                    if (!ok) onToast("Failed to send GIF")
+                }
+            },
+            onInsertEmoji = { em -> onComposerChange(composerText + em) },
+            onDismiss = { ui.showStickerSheet = false }
+        )
+    }
+
+    ui.forwardMsg?.let { msgToFwd ->
+        ForwardChatSheet(
+            chats = allChats,
+            onSelectChat = { target ->
+                if (td != null && target.chatIdLong != 0L && chat.chatIdLong != 0L) {
+                    scope.launch {
+                        val ok = TdBridgeExtras.forwardMessages(td, target.chatIdLong, chat.chatIdLong, longArrayOf(msgToFwd.msgIdLong))
+                        onToast(if (ok) "Forwarded to ${target.name}" else "Forward failed")
+                    }
+                } else {
+                    onToast("Forwarded to ${target.name}")
+                }
+                ui.forwardMsg = null
+            },
+            onDismiss = { ui.forwardMsg = null }
+        )
+    }
+
+    if (ui.showScheduleSheet) {
+        ScheduleMessageSheet(
+            scheduledMessages = ui.scheduledMessages,
+            onScheduleAtEpoch = { epochSec ->
+                val textToSend = composerText.trim()
+                if (textToSend.isBlank()) {
+                    onToast("Type a message first to schedule")
+                } else if (onSendRichOrScheduled != null) {
+                    onSendRichOrScheduled(textToSend, replyingTo, epochSec, ui.activeTopicId)
+                    onClearReply()
+                    onToast("Message scheduled")
+                }
+            },
+            onDeleteScheduled = { msgId ->
+                if (td != null && chat.chatIdLong != 0L) {
+                    scope.launch {
+                        TdBridge.deleteMessages(td, chat.chatIdLong, longArrayOf(msgId))
+                        ui.scheduledMessages = ui.scheduledMessages.filterNot { it.msgIdLong == msgId }
+                        onToast("Scheduled message cancelled")
+                    }
+                }
+            },
+            onDismiss = { ui.showScheduleSheet = false }
+        )
+    }
+
+    if (ui.showJumpDateDialog) {
+        JumpToDateDialog(
+            onPickEpochSeconds = { epoch ->
+                if (td != null && chat.chatIdLong != 0L) {
+                    scope.launch {
+                        val foundId = TdBridgeExtras.findMessageByDate(td, chat.chatIdLong, epoch)
+                        val idx = messages.indexOfFirst { it.msgIdLong == foundId }
+                        if (idx >= 0) {
+                            onScrollToIndex(idx)
+                            onToast("Jumped to date")
+                        } else if (foundId != null) {
+                            onToast("Found message #$foundId for that date")
+                        } else {
+                            onToast("No messages found for that date")
+                        }
+                    }
+                }
+            },
+            onDismiss = { ui.showJumpDateDialog = false }
+        )
+    }
+
+    if (ui.showForumSheet) {
+        ForumTopicsSheet(
+            topics = ui.forumTopics,
+            activeTopicId = ui.activeTopicId,
+            onSelectTopic = { tid, tname ->
+                ui.activeTopicId = tid
+                ui.activeTopicName = tname
+            },
+            onDismiss = { ui.showForumSheet = false }
+        )
+    }
+
+    if (ui.showAdminSheet && td != null && chat.chatIdLong != 0L) {
+        AdminPanelSheet(
+            td = td,
+            chatId = chat.chatIdLong,
+            currentTitle = chat.name,
+            onToast = onToast,
+            onDismiss = { ui.showAdminSheet = false }
+        )
+    }
+
+    ui.videoPreview?.let { (vPath, vTitle) ->
+        InAppVideoViewerDialog(
+            filePath = vPath,
+            title = vTitle,
+            onOpenExternal = { openLocalFile(context, vPath, "video/mp4", onToast) },
+            onDismiss = { ui.videoPreview = null }
+        )
+    }
+
+    ui.docPreview?.let { (dPath, dName, dMime) ->
+        InAppDocumentPreviewDialog(
+            filePath = dPath,
+            fileName = dName,
+            onOpenExternal = { openLocalFile(context, dPath, dMime, onToast) },
+            onDismiss = { ui.docPreview = null }
+        )
+    }
 }
