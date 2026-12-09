@@ -1269,115 +1269,39 @@ fun ChatThreadScreen(
         }
 
         if (showTimerDialog) {
-            val autoDeleteOptions = listOf(
-                0 to "Off",
-                60 to "1 minute",
-                3600 to "1 hour",
-                86400 to "24 hours",
-                604800 to "7 days",
-                2592000 to "30 days"
-            )
-            val selfDestructOptions = listOf(
-                0 to "Off",
-                -1 to "View once",
-                5 to "5s",
-                15 to "15s",
-                30 to "30s",
-                60 to "60s"
-            )
-            AlertDialog(
-                onDismissRequest = { showTimerDialog = false },
-                icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
-                title = { Text("Message & Media Timers") },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(
-                            "Chat Auto-Delete (new messages)",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            autoDeleteOptions.chunked(3).forEach { rowOpts ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    rowOpts.forEach { (sec, label) ->
-                                        FilterChip(
-                                            selected = chatAutoDeleteSec == sec,
-                                            onClick = {
-                                                if (td != null && chat.chatIdLong != 0L) {
-                                                    scope.launch {
-                                                        val ok = TdBridgeExtras.setChatAutoDeleteTimer(td, chat.chatIdLong, sec)
-                                                        if (ok) {
-                                                            chatAutoDeleteSec = sec
-                                                            onToast(if (sec == 0) "Auto-delete turned off" else "Auto-delete set to $label")
-                                                        } else {
-                                                            onToast("Could not update chat timer")
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text(
-                            "Next Photo Self-Destruct",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            selfDestructOptions.chunked(3).forEach { rowOpts ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    rowOpts.forEach { (sec, label) ->
-                                        FilterChip(
-                                            selected = selfDestructSec == sec,
-                                            onClick = {
-                                                selfDestructSec = sec
-                                                onToast(if (sec == 0) "Self-destruct media off" else "Next photo timer: $label")
-                                            },
-                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) }
-                                        )
-                                    }
-                                }
+            ChatTimerDialog(
+                chatAutoDeleteSec = chatAutoDeleteSec,
+                selfDestructSec = selfDestructSec,
+                onSelectAutoDelete = { sec, label ->
+                    if (td != null && chat.chatIdLong != 0L) {
+                        scope.launch {
+                            val ok = TdBridgeExtras.setChatAutoDeleteTimer(td, chat.chatIdLong, sec)
+                            if (ok) {
+                                chatAutoDeleteSec = sec
+                                onToast(if (sec == 0) "Auto-delete turned off" else "Auto-delete set to $label")
+                            } else {
+                                onToast("Could not update chat timer")
                             }
                         }
                     }
                 },
-                confirmButton = {
-                    TextButton(onClick = { showTimerDialog = false }) { Text("Done") }
-                }
+                onSelectSelfDestruct = { sec, label ->
+                    selfDestructSec = sec
+                    onToast(if (sec == 0) "Self-destruct media off" else "Next photo timer: $label")
+                },
+                onDismiss = { showTimerDialog = false }
             )
         }
 
         inspectedSender?.let { sm ->
-            AlertDialog(
-                onDismissRequest = { inspectedSender = null },
-                title = { Text(sm.senderName) },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        if (sm.senderUsername.isNotBlank()) {
-                            Text("Username: @${sm.senderUsername}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        if (sm.senderUserId != 0L) {
-                            Text("User ID: ${sm.senderUserId}", style = MaterialTheme.typography.bodyMedium)
-                        }
-                        Text("Sent at: ${sm.time}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+            SenderDetailsDialog(
+                message = sm,
+                onCopy = { copyText ->
+                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
+                    onToast("Copied $copyText")
+                    inspectedSender = null
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        val copyText = if (sm.senderUsername.isNotBlank()) "@${sm.senderUsername}" else sm.senderUserId.toString()
-                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(copyText))
-                        onToast("Copied $copyText")
-                        inspectedSender = null
-                    }) {
-                        Text("Copy ID")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { inspectedSender = null }) { Text("Close") }
-                }
+                onDismiss = { inspectedSender = null }
             )
         }
 
@@ -2101,4 +2025,117 @@ private fun ContextActionRow(
         Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(19.dp))
         Text(text = label, style = MaterialTheme.typography.bodyMedium, color = tint, fontWeight = FontWeight.Medium)
     }
+}
+
+
+@Composable
+private fun ChatTimerDialog(
+    chatAutoDeleteSec: Int,
+    selfDestructSec: Int,
+    onSelectAutoDelete: (Int, String) -> Unit,
+    onSelectSelfDestruct: (Int, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val autoDeleteOptions = listOf(
+        0 to "Off",
+        60 to "1 minute",
+        3600 to "1 hour",
+        86400 to "24 hours",
+        604800 to "7 days",
+        2592000 to "30 days"
+    )
+    val selfDestructOptions = listOf(
+        0 to "Off",
+        -1 to "View once",
+        5 to "5s",
+        15 to "15s",
+        30 to "30s",
+        60 to "60s"
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Rounded.Timer, contentDescription = null) },
+        title = { Text("Message & Media Timers") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "Chat Auto-Delete (new messages)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    autoDeleteOptions.chunked(3).forEach { rowOpts ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowOpts.forEach { (sec, label) ->
+                                FilterChip(
+                                    selected = chatAutoDeleteSec == sec,
+                                    onClick = { onSelectAutoDelete(sec, label) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                }
+                Text(
+                    "Next Photo Self-Destruct",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    selfDestructOptions.chunked(3).forEach { rowOpts ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            rowOpts.forEach { (sec, label) ->
+                                FilterChip(
+                                    selected = selfDestructSec == sec,
+                                    onClick = { onSelectSelfDestruct(sec, label) },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Done") }
+        }
+    )
+}
+
+@Composable
+private fun SenderDetailsDialog(
+    message: ChatMessage,
+    onCopy: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(message.senderName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (message.senderUsername.isNotBlank()) {
+                    Text("Username: @${message.senderUsername}", style = MaterialTheme.typography.bodyMedium)
+                }
+                if (message.senderUserId != 0L) {
+                    Text("User ID: ${message.senderUserId}", style = MaterialTheme.typography.bodyMedium)
+                }
+                Text(
+                    "Sent at: ${message.time}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val copyText = if (message.senderUsername.isNotBlank()) "@${message.senderUsername}" else message.senderUserId.toString()
+                onCopy(copyText)
+            }) {
+                Text("Copy ID")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
